@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-15 — Stage 1C C1/C2 PoC plan revision R3 (documentation only)
+
+- Added `STAGE1C-C1-C2-POC-EXECUTION-PLAN-R3-2026-12-15.md`:
+  - DPAPI CurrentUser/Windows profile loading: launcher calls `LoadUserProfile` for `AIONPoC-Broker` before `CreateProcessAsUser`/broker DPAPI decrypt; broker verifies profile/HKCU and DPAPI before opening IPC, fails closed on failure; `UnloadUserProfile` after broker + Job Object/children termination; test with real batch token and no preloaded profile.
+  - Phase 2 second evidence collection/transfer cycle after rollback: second dedicated `phase2.vhdx`, independent verifier absence checks in restored VM, phase2 `rollback-result.json`/`absence-verification.json`, host read-only import, final manifest/SHA256SUMS covering phase1+phase2, independent verification, fail-closed `INCOMPLETE`.
+  - Minimal privilege rule: default only `SeIncreaseQuotaPrivilege` if required; `SeAssignPrimaryTokenPrivilege` only if isolated test proves necessary.
+- Added `STAGE1C-C1-C2-POC-REVISION-REPORT-R3-2026-12-15.md`.
+- Updated README/STATUS/CHANGELOG; R2 and earlier revisions preserved as history.
+- No changes to dispatcher, registry, tests, OpenClaw, Gateway, Windows tasks/services/accounts/ACLs, or production.
+- C1/C2/C3 remain NOT APPROVED; integration/activation NOT APPROVED.
+
 ## 2026-12-15 — Stage 1C C1/C2 PoC plan revision R2 final (documentation only)
 
 - Reworked `STAGE1C-C1-C2-POC-EXECUTION-PLAN-R2-2026-12-15.md` to fully close the four review corrections:

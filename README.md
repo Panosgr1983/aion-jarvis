@@ -16,10 +16,12 @@ The next phase is documented in:
 - [C1/C2 PoC Execution Plan](docs/audit/STAGE1C-C1-C2-POC-EXECUTION-PLAN-2026-12-15.md) — original plan only
 - [C1/C2 PoC Execution Plan R1](docs/audit/STAGE1C-C1-C2-POC-EXECUTION-PLAN-R1-2026-12-15.md) — previous revision
 - [C1/C2 PoC Revision Report R1](docs/audit/STAGE1C-C1-C2-POC-REVISION-REPORT-2026-12-15.md)
-- [C1/C2 PoC Execution Plan R2](docs/audit/STAGE1C-C1-C2-POC-EXECUTION-PLAN-R2-2026-12-15.md) — current final plan (documentation-only)
+- [C1/C2 PoC Execution Plan R2](docs/audit/STAGE1C-C1-C2-POC-EXECUTION-PLAN-R2-2026-12-15.md) — previous revision
 - [C1/C2 PoC Revision Report R2](docs/audit/STAGE1C-C1-C2-POC-REVISION-REPORT-R2-2026-12-15.md)
+- [C1/C2 PoC Execution Plan R3](docs/audit/STAGE1C-C1-C2-POC-EXECUTION-PLAN-R3-2026-12-15.md) — current plan (documentation-only)
+- [C1/C2 PoC Revision Report R3](docs/audit/STAGE1C-C1-C2-POC-REVISION-REPORT-R3-2026-12-15.md)
 
-R2 corrections: offline VM→host evidence transfer via dedicated virtual disk; two-phase pre-rollback/final evidence manifests; DPAPI CurrentUser credential/broker launch model; independent C1/C2 VM/snapshot lifecycle.
+R3 corrections: `LoadUserProfile` before broker DPAPI CurrentUser decryption and `UnloadUserProfile` after termination (fail-closed test with batch token); Phase 2 second evidence collection/transfer via dedicated VHDX with independent verifier absence checks and final manifest coverage; minimal privileges (`SeAssignPrimaryTokenPrivilege` only if proven necessary).
 
 These are design/feasibility/planning documents only. C1/C2/C3 are not approved and no execution has occurred. No live OpenClaw, Gateway, Windows tasks, ACLs, accounts, or production changes were made.
 
@@ -134,7 +136,9 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`SECURITY.md`](SECURITY.md)
 │     ├─ STAGE1C-C1-C2-POC-EXECUTION-PLAN-R1-2026-12-15.md
 │     ├─ STAGE1C-C1-C2-POC-REVISION-REPORT-2026-12-15.md
 │     ├─ STAGE1C-C1-C2-POC-EXECUTION-PLAN-R2-2026-12-15.md
-│     └─ STAGE1C-C1-C2-POC-REVISION-REPORT-R2-2026-12-15.md
+│     ├─ STAGE1C-C1-C2-POC-REVISION-REPORT-R2-2026-12-15.md
+│     ├─ STAGE1C-C1-C2-POC-EXECUTION-PLAN-R3-2026-12-15.md
+│     └─ STAGE1C-C1-C2-POC-REVISION-REPORT-R3-2026-12-15.md
 └─ ops/
    ├─ run.mjs
    ├─ registry/
