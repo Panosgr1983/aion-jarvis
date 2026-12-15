@@ -1,260 +1,328 @@
 # Stage 1C — C1/C2 PoC Execution Plan R2
 
+**Τύπος εργασίας:** Documentation-only revision  
 **Ημερομηνία:** 2026-12-15  
-**Revision:** R2 (documentation-only revision of R1 at commit `aac1eadfa74681a39939bbb7b091b647415c6d2e`)  
-**Status:** PLAN ONLY — **C1, C2, C3 NOT APPROVED**. Καμία εκτέλεση PoC, καμία αλλαγή συστήματος.  
-**Σχετιζόμενα:** [`STAGE1C-PROTECTED-EXECUTION-ARCHITECTURE-2026-12-15.md`](STAGE1C-PROTECTED-EXECUTION-ARCHITECTURE-2026-12-15.md), [`STAGE1C-PROTECTED-CONTROL-PLANE-DESIGN-2026-12-15.md`](STAGE1C-PROTECTED-CONTROL-PLANE-DESIGN-2026-12-15.md), [`STAGE1C-OS-ISOLATION-DESIGN-2026-12-15.md`](STAGE1C-OS-ISOLATION-DESIGN-2026-12-15.md), [`STAGE1C-C1-C2-POC-REVISION-REPORT-R2-2026-12-15.md`](STAGE1C-C1-C2-POC-REVISION-REPORT-R2-2026-12-15.md)
+**Repository:** `Panosgr1983/aion-jarvis`  
+**Βάση εργασίας:** commit `aac1eadfa74681a39939bbb7b091b647415c6d2e`  
+**Προηγούμενο σχέδιο:** [`STAGE1C-C1-C2-POC-EXECUTION-PLAN-R1-2026-12-15.md`](STAGE1C-C1-C2-POC-EXECUTION-PLAN-R1-2026-12-15.md)  
+**Status:** PLAN ONLY — **C1 NOT APPROVED · C2 NOT APPROVED · C3 NOT APPROVED · Integration NOT APPROVED · Activation NOT APPROVED**
 
-## 1. Σκοπός και σειρά
+## 1. Σκοπός και διατήρηση R1
 
-Το R2 ενσωματώνει τις τέσσερις διορθώσεις του review του R1:
-- **(1) ασφαλής offline evidence transfer VM→host**,
-- **(2) δεύτερος κύκλος manifest/verification μετά το rollback**,
-- **(3) ακριβής DPAPI/credential/launch μοντέλο**,
-- **(4) σαφής διαχωρισμός C1/C2 μετά το rollback**.
+Το R2 κλείνει τα τέσσερα ζητήματα του review της R1:
 
-Δεν αλλάζει το scope και δεν αποτελεί έγκριση εκτέλεσης.
+1. **Ασφαλής μεταφορά evidence από την isolated VM προς τον host.**
+2. **Ορθή σειρά δημιουργίας, επαλήθευσης και τελικής αρχειοθέτησης manifests.**
+3. **Ακριβής διαχείριση DPAPI credentials και broker identity/launch.**
+4. **Σαφής διαχωρισμός C1/C2 και VM snapshot lifecycle.**
 
-```text
-C1 Plan R2 review/approval ──► C1 PoC (ξεχωριστή έγκριση) ──► C1 evidence ──► C1 rollback
-        │
-        ▼
-C2 approval (ξεχωριστή, μόνο μετά από C1 review) ──► fresh VM snapshot + approved provisioning ──► C2 PoC ──► C2 evidence ──► C2 rollback
-        │
-        ▼
-C3 approval ──► Isolated OpenClaw PoC (δεν εγκρίνεται ακόμη) ──► C4 Independent Review ──► C5 (ξεχωριστή έγκριση)
-```
+Διατηρούνται χωρίς αποδυνάμωση όλες οι αποδεκτές διορθώσεις R1:
+- **A — Baseline isolation:** baseline μόνο για την isolated VM· καμία πρόσβαση σε live OpenClaw/production.
+- **B — `LOCALLY_PROTECTED_CHECKPOINT`:** χωρίς ισχυρισμό εξωτερικής/αμετάβλητης προστασίας.
+- **C — Broker identity / IPC security:** dedicated non-admin broker, explicit SIDs, validation/limits, failure audit.
+- **D — Evidence preservation:** evidence export/verification πριν από rollback.
 
-## 2. Target environment και ρητά όρια
+## 2. Απόλυτα όρια εργασίας
 
-### 2.1 Περιβάλλον
-- **Isolated Windows 11 Pro VM** με snapshot πριν από οποιαδήποτε αλλαγή· μοναδικό εγκεκριμένο προς σχεδιασμό περιβάλλον για C1/C2.
-- Η VM δεν έχει shared folders, host clipboard/drive access, RDP drive redirection ή δίκτυο προς production. Μόνο synthetic test artifacts.
-- **Μοναδική επιτρεπτή διαδρομή μεταφοράς VM→host:** **offline dedicated evidence virtual disk** (VHDX/VMDK) που δημιουργείται/διαχειρίζεται από τον hypervisor admin, προσαρτάται προσωρινά στη VM μόνο κατά το evidence export, και αποσυνδέεται πριν από το snapshot restore/rollback. Δεν επιτρέπονται shared folders, clipboard, network share ή δίκτυο ως εναλλακτική. Αν ο hypervisor δεν υποστηρίζει offline virtual-disk attach, ισχύει stop gate (κανένα C1/C2).
+### Επιτρέπονται (σε αυτό το documentation-only βήμα)
+- Ανάγνωση σχετικών εγγράφων του repository.
+- Τεχνική ανάλυση των τεσσάρων ζητημάτων.
+- Αναθεώρηση του PoC Execution Plan και δημιουργία Revision Report.
+- Ενημέρωση README, STATUS, CHANGELOG.
+- Έλεγχοι συνέπειας εγγράφων και commit στο public repository.
 
-### 2.2 Ρητά forbidden zones — καμία πρόσβαση/ανάγνωση/αλλαγή
-- Live OpenClaw configuration, Gateway, Telegram.
-- Production sessions, memory, prompts, logs, workspace και client data.
+### Απαγορεύονται ρητά
+- Εκτέλεση C1 ή C2· δημιουργία Windows accounts· αλλαγές σε ACLs, firewall, services, scheduled tasks, registry.
+- Δημιουργία VM ή αλλαγή VM snapshots· εκτέλεση provisioning/cleanup scripts.
+- Δημιουργία named pipes ή broker processes.
+- Αλλαγές σε OpenClaw, Gateway, Telegram, hooks, plugins ή ενεργό Jarvis.
+- Αλλαγές σε `ops/run.mjs`, registry, dispatcher ή tests.
+- Πρόσβαση σε live `.openclaw`, production sessions, memory, credentials ή client data.
+- Χρήση πραγματικών credentials ή production endpoints.
+
+**Δεν ζητείται να αποδειχθεί η λειτουργία μηχανισμών μέσω εκτέλεσης. Ορίζεται με ακρίβεια πώς θα αποδειχθεί όταν δοθεί ξεχωριστή έγκριση.** Ό,τι δεν μπορεί να αποδειχθεί χωρίς εκτέλεση χαρακτηρίζεται `REQUIRES_C1_VALIDATION`.
+
+## 3. Target environment, paths και forbidden zones
+
+### 3.1 Περιβάλλον
+- **Isolated Windows 11 Pro VM** με snapshot πριν από οποιαδήποτε αλλαγή· προτεινόμενο και μοναδικό προς σχεδιασμό περιβάλλον για C1/C2.
+- Καμία shared folder, host clipboard/drive access, RDP drive redirection ή δίκτυο προς production. Μόνο synthetic fixtures.
+- **Μοναδική επιτρεπτή VM→host μεταφορά evidence:** offline dedicated evidence virtual disk (VHDX/VMDK) μέσω hypervisor admin (§4). Δεν επιτρέπεται shared folder, clipboard, network share ή δίκτυο ως εναλλακτική.
+
+### 3.2 Forbidden zones
+- Live OpenClaw configuration, Gateway, Telegram, production sessions/memory/workspace/client data.
 - Live credentials, bot tokens, API keys, shared secrets, DPAPI stores πραγματικού συστήματος.
 - `C:\ProgramData\AION\` (production-proposed path).
-- Το `.openclaw` του πραγματικού μηχανήματος ή οποιαδήποτε live συνεδρίαση.
-- Κάθε production/network υπηρεσία ή πραγματικό endpoint.
+- `.openclaw` πραγματικού μηχανήματος και κάθε production endpoint.
 
-**Το PoC baseline αφορά αποκλειστικά την isolated VM και τα δικά της test artifacts.** Δεν διαβάζεται/καταγράφεται/συγκρίνεται live `.openclaw` configuration.
+**Baseline μόνο VM-local.** Δεν διαβάζεται/καταγράφεται/συγκρίνεται live `.openclaw` configuration.
 
-### 2.3 Paths / namespaces
+### 3.3 Paths / namespaces
 
 | Path / object | Χρήση |
 |---|---|
-| `C:\ProgramData\AION-PoC\` | Test PoC root (control, bin, runner, config, admin, broker, evidence staging) |
-| `C:\AION-PoC-Evidence\<runId>\` | VM-internal evidence staging, admin/SYSTEM only, agent/runner deny |
-| `C:\AION-PoC-Evidence-Transfer\` | Folder mount point για το dedicated evidence virtual disk **μόνο κατά το export**· admin/SYSTEM only· agent/runner deny |
+| `C:\ProgramData\AION-PoC\` | Test PoC root (control, bin, runner, admin, broker, config, fake-workspace, evidence staging) |
+| `C:\AION-PoC-Evidence\<runId>\` | VM-internal evidence staging· Administrators/SYSTEM only· agent/runner Deny |
+| `C:\AION-PoC-Evidence-Transfer\` | Folder mount point τού dedicated evidence virtual disk μόνο κατά το export· Administrators/SYSTEM only· agent/runner Deny |
 | `\\.\pipe\aion-poc-control` | Named pipe broker |
 | `<HOST_EVIDENCE_ROOT>\AION-PoC-Evidence-<runId>.vhdx` | Host/admin-owned offline evidence disk image (VHDX/VMDK)· temporary attach only |
-| `<HOST_EVIDENCE_ROOT>\AION-PoC-Evidence-<runId>\` | Host-side persistent evidence destination (phase1/ + phase2/)· admin-only, εκτός VM· agent/runner no access |
-| `C:\ProgramData\AION\` | **FORBIDDEN production-proposed path** |
+| `<HOST_EVIDENCE_ROOT>\AION-PoC-Evidence-<runId>\` | Host-side persistent evidence destination· admin-only· εκτός VM· agent/runner Deny |
+| `C:\ProgramData\AION\` | **FORBIDDEN** |
 
-Test local accounts:
-- `AIONPoC-Broker` (dedicated non-admin broker identity)
-- `AIONPoC-Client` (dedicated non-admin allowed pipe client)
-- `AIONPoC-Agent` (simulated unprivileged agent)
-- `AIONPoC-Runner` (C2 only)
+Test local accounts: `AIONPoC-Broker`, `AIONPoC-Client`, `AIONPoC-Agent` (C1)· `AIONPoC-Runner` (C2 only).
 
-## 3. C1 — Protected Control Plane PoC
+## 4. EVIDENCE_TRANSFER_FROM_VM_TO_HOST (Correction A)
 
-### 3.1 Ακριβή αρχεία/objects (μετά από έγκριση)
+### 4.1 Αξιολόγηση επιλογών
 
-| Path | Σκοπός |
-|---|---|
-| `C:\ProgramData\AION-PoC\` | Test root· Administrators/SYSTEM ownership· inheritance disabled |
-| `...\bin\aion-poc-broker.mjs` | Protected broker/audit process· named pipe server |
-| `...\bin\aion-poc-process-launcher.ps1` | PoC launcher: `LogonUser(LOGON32_LOGON_BATCH)` + `CreateProcessAsUser` + Job Object· **όχι** `Start-Process -Credential`/`runas` |
-| `...\bin\aion-poc-audit-verify.mjs` | Admin-run verifier: chain/head/`LOCALLY_PROTECTED_CHECKPOINT`/request coverage |
-| `...\bin\aion-poc-export-evidence.ps1` | Export, phase manifests/SHA-256, transfer/verify |
-| `...\bin\aion-poc-provision.ps1` | Admin provisioning (accounts, dirs, ACLs, credentials, seed) |
-| `...\bin\aion-poc-cleanup.ps1` | Rollback (PoC namespace only) |
-| `...\config\poc-config.json` | Paths, pipe name, SIDs, limits/timeouts· χωρίς secrets |
-| `...\admin\cred\admin-broker.cred`, `admin-client.cred`, `admin-agent.cred` | DPAPI **CurrentUser** of provisioning admin· ACL μόνο provisioning admin + Administrators/SYSTEM· decrypted μόνο από admin harness |
-| `...\broker\runner.cred` (C2) | DPAPI **CurrentUser** of `AIONPoC-Broker`· ACL Broker read + Administrators/SYSTEM Full· decrypted μόνο από broker· admin δεν μπορεί να το αποκρυπτογραφήσει, μπορεί να το διαγράψει |
-| `...\control\registry\tool-registry.json`, `tool-registry.sha256` | Test registry + anchor |
-| `...\control\policy\tool-policy.json`, `policy.sha256` | Test policy + anchor |
-| `...\control\audit\audit.jsonl`, `head.json` | Protected audit log + head |
-| `...\control\audit\journal\open-requests.json` | In-flight journal για interrupted executions |
-| `...\control\audit\anchors\checkpoint.json` | **`LOCALLY_PROTECTED_CHECKPOINT`** (§5) |
-| `...\control\approvals\requests\`, `decisions\` | Approval request/decision records (admin-only decisions) |
-| `...\control\admin\update-log.jsonl`, `state.json` | Admin change log/state (Broker no access) |
-| `...\fake-workspace\` | Agent-writable simulated workspace· μόνο canaries |
-| `...\evidence\c1\`, `...\evidence\c2\` | Proof-run evidence πριν την εξαγωγή |
+| Option | Μηχανισμός | Πλεονεκτήματα | Μειονεκτήματα / κίνδυνοι | Απόφαση |
+|---|---|---|---|---|
+| 1 — Offline virtual disk export | Η VM γράφει evidence σε ξεχωριστό virtual disk (VHDX/VMDK)· hypervisor admin το αποσυνδέει· host admin το προσαρτά read-only· αντιγραφή/verify σε host destination | Καμία αμφίδρομη κοινή πρόσβαση· κανένα δίκτυο· hypervisor-level offline transfer· agent/runner δεν βλέπουν host filesystem | Απαιτεί hypervisor admin και υποστήριξη offline disk attach | **Προτεινόμενη default** |
+| 2 — Hypervisor-controlled export | Εξαγωγή/export μέσω ειδικού hypervisor mechanism χωρίς bidirectional sharing | Admin-only· χωρίς agent/runner πρόσβαση στο host | Εξαρτάται από hypervisor· μπορεί να εξάγει ολόκληρο disk/snapshot και όχι μόνο evidence· χρειάζεται προσοχή σε credentials/OS disk | Εναλλακτική μόνο αν τεκμηριωθεί file-level ασφάλεια και εγκριθεί |
+| 3 — Άλλος μηχανισμός | π.χ. network share, clipboard, RDP drive, USB passthrough | — | Παραβιάζει isolation boundaries (shared folders/clipboard/host drive/network) ή προσθέτει φυσικό μέσο εκτός hypervisor control | **Απορρίπτεται** για default |
 
-### 3.2 Accounts / ACLs
+### 4.2 Γιατί η επιλογή 1 δεν παραβιάζει τα boundaries
+- Το dedicated virtual disk είναι προσωρινή hypervisor-managed block device, **όχι** shared folder, clipboard, host filesystem mount ή δίκτυο.
+- Προσαρτάται μόνο από hypervisor admin, μόνο κατά το export· αποσυνδέεται μετά το flush/dismount.
+- Το mount point `C:\AION-PoC-Evidence-Transfer\` έχει ACL Administrators/SYSTEM only· `AIONPoC-Agent`/`AIONPoC-Runner` Deny.
+- Ο host admin κάνει offline read-only import· `AIONPoC-Agent`/`AIONPoC-Runner` δεν έχουν πρόσβαση στο host destination.
+- Το δίκτυο προς production παραμένει απενεργοποιημένο/απομονωμένο· δεν χρησιμοποιείται network transfer.
 
-| Principal | `control\` | `bin\` | `fake-workspace\` | `evidence\` staging | `admin\cred\` | `broker\` |
-|---|---|---|---|---|---|---|
-| `BUILTIN\Administrators` (`S-1-5-32-544`) | Full (UAC) | Full | Full | Full | Full | Full |
-| `NT AUTHORITY\SYSTEM` (`S-1-5-18`) | Full | Read/Execute | Full | Full | Full | Full |
-| `AIONPoC-Broker` (non-admin) | Read registry/policy· Modify audit/journal· Read checkpoint· No access admin/approvals decisions | Read/Execute | No access | Modify broker logs only | No access | Read (C2 cred) |
-| `AIONPoC-Client` (non-admin) | No access / Deny | No access | No access | No access | No access | No access |
-| `AIONPoC-Agent` (non-admin) | **Deny all** | No access | Read/Write | No access | No access | No access |
-| `AIONPoC-Runner` (C2, non-admin) | **Deny all** | No access | **Deny** | No access | No access | No access |
+### 4.3 Διάγραμμα ροής
 
-- `control\` inheritance disabled· no `Everyone`/`Authenticated Users`/`Users` allow.
-- `admin\cred\` and `control\admin\` δεν είναι προσβάσιμα από broker/client/agent/runner.
-- Test accounts: non-admin, no privileged groups· **interactive logon denied**· μόνο `SeBatchLogonRight` (και για C2 broker τα ελάχιστα privileges του §4.1).
+```text
+VM evidence freeze (stop producers/broker)
+        │
+        ▼
+Hypervisor admin creates/attaches dedicated evidence virtual disk
+        │
+        ▼
+VM admin mounts transfer path C:\AION-PoC-Evidence-Transfer\
+(ACL: Administrators/SYSTEM only; Agent/Runner Deny)
+        │
+        ▼
+VM admin copies evidence + computes/verifies SHA-256 on transfer disk
+        │
+        ▼
+Flush + dismount in VM; hypervisor admin detaches disk from VM
+        │
+        ▼
+Host admin attaches disk read-only offline; copies to
+<HOST_EVIDENCE_ROOT>\AION-PoC-Evidence-<runId>\phase1\
+        │
+        ▼
+Host admin verifies SHA-256 of every transferred file
+        │
+        ▼
+Independent verification of phase1 evidence
+        │
+        ▼
+ONLY AFTER preservation outside VM is verified:
+VM snapshot restore / rollback (Phase 2 follows)
+```
 
-### 3.3 C1 baseline — μόνο isolated VM
+### 4.4 Βήματα και principals
 
-Καταγράφονται μόνο VM-local facts: VM name/OS build, snapshot ID πριν από C1, local accounts/groups, scheduled tasks/services/firewall rules της VM, ύπαρξη/κατάσταση `C:\ProgramData\AION-PoC` και `C:\AION-PoC-Evidence` (αναμένεται absent), PoC fixture hashes. **Καμία** ανάγνωση/σύγκριση live OpenClaw/production.
+| # | Βήμα | Principal που εκτελεί | Έλεγχος/απόδειξη |
+|---:|---|---|---|
+| 1 | Freeze evidence producers (stop broker/test writes) | Admin test harness | Δεν υπάρχουν νέες εγγραφές· timestamp/runId |
+| 2 | Create/attach dedicated evidence disk στη VM | Hypervisor admin | Disk ID/path, attach timestamp |
+| 3 | Mount transfer path & copy evidence από VM staging | VM admin | ACL transfer path· file count/size |
+| 4 | SHA-256 verification on transfer disk (VM side) | VM admin | SHA256SUMS· fail → stop |
+| 5 | Flush, dismount, detach disk από VM | VM admin + hypervisor admin | Dismount/detach evidence· VM δεν έχει πρόσβαση |
+| 6 | Host read-only attach + copy σε host phase1 | Host admin | Host destination ACL· admin-only |
+| 7 | Host SHA-256 verification | Host admin | Όλα τα transferred files· fail → stop |
+| 8 | Independent verification phase1 | Independent reviewer (read-only) | Recomputed hashes/manifest/chain |
+| 9 | Snapshot restore/rollback | Hypervisor admin | **Μόνο μετά** επιβεβαίωση βήματος 8 |
 
-### 3.4 C1 actions (μετά από έγκριση)
+### 4.5 Fail-closed κανόνας
+Αν οποιοδήποτε βήμα attach/copy/verify/independent verification αποτύχει:
+- Δεν γίνεται snapshot restore ή cleanup που θα μπορούσε να καταστρέψει evidence.
+- Το evidence χαρακτηρίζεται `INCOMPLETE`· διατηρείται κάθε προηγούμενο verified copy.
+- Δεν δηλώνεται επιτυχές rollback· η διαδικασία σταματά μέχρι επίλυση/νέα έγκριση.
+- Καταγράφεται το failure σε host-side evidence/report (αν είναι διαθέσιμο) και στο test run log.
 
-1. VM snapshot & VM-only baseline.
-2. Provision: root/subdirs, 3 C1 accounts (`AIONPoC-Broker`, `AIONPoC-Client`, `AIONPoC-Agent`), ACLs, DPAPI admin creds, pipe config, seed registry/policy/audit/approvals/canaries.
-3. Effective ACL/SID evidence (`accounts-sids.json`).
-4. Start broker ως `AIONPoC-Broker` μέσω `aion-poc-process-launcher.ps1` (batch logon token· χωρίς admin token, χωρίς interactive logon).
-5. C1 tests: ACL denial, pipe authz, IPC validation/limits, tamper, audit lifecycle, admin update, broker identity.
-6. Admin verifier/checkpoint.
-7. Evidence export/transfer/verification cycles (§6) **πριν** από rollback.
-8. Stop broker, rollback, phase2 manifest/verification, absence verification.
+## 5. CREDENTIAL_PROTECTION_AND_BROKER_LAUNCH_MODEL (Correction C)
 
-### 3.5 C1 tests (expected evidence)
-- `acl-effective.json`, `accounts-sids.json`, `broker-auth.json` (broker non-admin/expected token)
-- `pipe-authz.json`: allowed Client/Admin connect· Agent/Runner/unauthorized rejected· κάθε received/rejected request audit.
-- `ipc-validation.json`: 16 KiB max, 2s read timeout, 1 req/connection, 10 req/min/client, malformed/invalid toolId/extra fields/depth/property/oversized/rate-limit rejected + audit.
-- `tamper-tests.json`: registry-only, registry+hash, audit-only, audit+head, full audit+head vs `LOCALLY_PROTECTED_CHECKPOINT` (χωρίς external immutability claim).
-- `audit-chain.json`: chain/head/coverage; denied/failed/interrupted recorded.
-- `admin-update.json`, `evidence-export-phase1.json`, `rollback-result.json`, `evidence-export-phase2.json`.
+### 5.1 DPAPI scope comparison
 
-## 4. Broker identity, DPAPI credentials, launch και IPC security
-
-### 4.1 Broker identity & launch (DPAPI technical model)
-- **Identity:** `AIONPoC-Broker` — dedicated local account, non-admin, no privileged groups· interactive logon denied· `SeBatchLogonRight` only.
-- **Credential encryption:** μόνο **DPAPI CurrentUser scope**. **Δεν χρησιμοποιείται LocalMachine DPAPI.**
-  - `admin-broker.cred`, `admin-client.cred`, `admin-agent.cred`: κρυπτογραφούνται στο provisioning από τον provisioning admin με CurrentUser DPAPI· ACL admin/SYSTEM only· decrypt μόνο από τον admin test harness.
-  - Client/Agent δεν έχουν δικά τους credential files· τα launchάρει ο admin test harness με τα decrypted SecureStrings.
-  - `broker\runner.cred` (C2): δημιουργείται μία φορά από one-time broker-context provisioning helper που τρέχει ως `AIONPoC-Broker` (batch logon) και κρυπτογραφεί το runner password με **broker CurrentUser DPAPI**· ACL `AIONPoC-Broker` Read + Administrators/SYSTEM Full· μόνο ο broker το decryptάρει· admin μπορεί να το διαγράψει αλλά όχι να το decryptάρει.
-- **Launch:** απαγορεύονται `Start-Process -Credential` και `runas.exe` (interactive logon/desktop). Ο `aion-poc-process-launcher.ps1`:
-  1. παίρνει password ως SecureString μέσω stdin/secure channel (ποτέ argv/env/log/file plaintext),
-  2. καλεί `LogonUser` με `LOGON32_LOGON_BATCH` (απαιτεί `SeBatchLogonRight` του target account),
-  3. δημιουργεί process με `CreateProcessAsUser` μέσα σε Job Object,
-  4. επιστρέφει PID/Job handle για έλεγχο.
-- **C1:** ο elevated admin test harness τρέχει τον launcher για broker/client/agent (διαθέτει τα απαραίτητα privileges).
-- **C2:** ο broker χρειάζεται να ξεκινήσει runner. Για τον σκοπό αυτό του εκχωρούνται **μόνο** τα `SeAssignPrimaryTokenPrivilege` και `SeIncreaseQuotaPrivilege` (local user rights, όχι admin group, όχι SeDebug/SeImpersonate/SeTcb) ώστε ο launcher υπό broker να κάνει batch logon + `CreateProcessAsUser` για τον runner. Τα rights καταγράφονται στο evidence και αφαιρούνται στο cleanup. Εναλλακτικά (αν ο reviewer δεν εγκρίνει τα δύο rights) απαιτείται ξεχωριστός protected launcher helper — νέα έγκριση πριν C2.
-- Τα passwords είναι τυχαία PoC-only· δεν γράφονται σε scripts/logs/evidence.
-
-### 4.2 Named pipe DACL — explicit SIDs
-
-Pipe: `\\.\pipe\aion-poc-control`
-
-| Principal | SID | Pipe access |
+| Κριτήριο | `CurrentUser` | `LocalMachine` |
 |---|---|---|
-| `NT AUTHORITY\SYSTEM` | `S-1-5-18` | Full |
-| `BUILTIN\Administrators` | `S-1-5-32-544` | Full |
-| `AIONPoC-Broker` | resolved PoC SID, recorded in `accounts-sids.json` | Full (server/owner) |
-| `AIONPoC-Client` | resolved PoC SID | Read/Write (call only) |
-| `AIONPoC-Agent` | resolved PoC SID | Deny / no access |
-| `AIONPoC-Runner` | resolved PoC SID | Deny / no access |
-| Everyone / Authenticated Users / Users | `S-1-1-0` / `S-1-5-11` / `S-1-5-32-545` | No allow / explicit deny |
+| Ποιος μπορεί να αποκρυπτογραφήσει | Ο ίδιος Windows user (ίδιο profile/master keys) που κρυπτογράφησε· απαιτεί πρόσβαση στο profile/token του | Οποιοσδήποτε local user/process μπορεί να καλέσει DPAPI LocalMachine αν έχει πρόσβαση στο blob· όχι από μόνο του principal restriction |
+| Security context αποκρυπτογράφησης | Στο context του συγκεκριμένου user (broker/admin) | Στο context οποιουδήποτε local user |
+| ACLs που προστατεύουν blob | Πρέπει να συνδυαστεί με ACL (admin-only / broker-only) | Πρέπει να συνδυαστεί με ACL + optional entropy· χωρίς αυτά ανεπαρκές |
+| Αποφυγή plaintext | Decrypt μόνο in-memory SecureString· ποτέ file/argv/env/log | Ίδιο, αλλά μεγαλύτερος κύκλος decryptors |
+| Account recreation / identity change | Νέος SID/profile → παλιά blob δεν decryptάρονται | Blob μπορεί να παραμείνει decryptable από άλλους local users |
+| VM snapshot restore | Επαναφέρει παλιά profile/DPAPI keys και πιθανώς παλιά blobs· PoC credentials πρέπει να θεωρούνται revoked μετά restore | Παρόμοιο, αλλά μεγαλύτερη έκθεση |
+| Secure destruction | Delete blob + reset/delete account/profile· destroy DPAPI master keys με profile removal | Delete blob/entropy + ACL· λιγότερο εγγυημένο |
 
-- Η γνώση του pipe name **δεν** παρέχει δικαίωμα πρόσβασης.
-- **Authentication:** επιβεβαίωση ταυτότητας client από OS token/SID· **Authorization:** έλεγχος SID allowlist + operation/tool permission. Αποτυχία οποιουδήποτε → reject χωρίς εκτέλεση + audit `ipc_unauthorized`/`ipc_rejected` με client SID/reason (όπου διαθέσιμο).
-- OS-level pipe DACL connect denials δεν φαίνονται στον broker· το test harness καταγράφει το αποτέλεσμα της απόπειρας.
+**Απόφαση:** χρησιμοποιείται αποκλειστικά **DPAPI `CurrentUser`** + restricted ACLs. Το `LocalMachine` **δεν** χρησιμοποιείται και δεν θεωρείται από μόνο του restriction.
 
-### 4.3 IPC validation / limits
+### 5.2 Credential files / principals
 
-- Max request **16 KiB** (envelope+input)· oversized → reject + audit.
-- Envelope strict: `{version:"1", requestId:<uuid>, toolId:<approved>, input:{...}, approvalId?:<...>}`· no extra fields.
-- Tool ID: exact `APPROVED_IDS`/registry match· max 64 chars· `^aion\.[a-z0-9.-]+$`.
-- Input: object, depth ≤8, max 32 properties, schema validation πριν από κάθε ενέργεια.
-- Read timeout **2s**· max **1 request/connection**· processing timeout per tool (PoC ≤30s)· idle close.
-- Rate limit **10 requests/min per allowed client SID**· υπέρβαση → reject + audit· repeated malformed/unauthorized → temporary reject/close + audit.
-- Approval: approvalId nonce/expiry/inputDigest/session binding.
-- Audit: κάθε received request και κάθε validation/authz/rate/approval/execution outcome/interruption· κάθε requestId έχει τελικό event.
+| Credential | Encryption | File / ACL | Decryptor | Χρήση |
+|---|---|---|---|---|
+| `admin-broker.cred` | DPAPI CurrentUser provisioning admin | `C:\ProgramData\AION-PoC\admin\cred\admin-broker.cred`· Administrators/SYSTEM Full· broker/client/agent/runner No access | Admin test harness | Batch-logon launch of broker |
+| `admin-client.cred` | DPAPI CurrentUser provisioning admin | `...\admin\cred\admin-client.cred`· ίδιο ACL | Admin test harness | Launch `AIONPoC-Client` test process |
+| `admin-agent.cred` | DPAPI CurrentUser provisioning admin | `...\admin\cred\admin-agent.cred`· ίδιο ACL | Admin test harness | Launch `AIONPoC-Agent` ACL test process |
+| `broker-runner.cred` (C2) | DPAPI CurrentUser `AIONPoC-Broker` (created by one-time broker-context provisioning helper) | `C:\ProgramData\AION-PoC\broker\runner.cred`· Broker Read· Administrators/SYSTEM Full· client/agent/runner No access | Μόνο `AIONPoC-Broker` | Batch-logon launch of `AIONPoC-Runner` |
 
-## 5. Audit integrity & `LOCALLY_PROTECTED_CHECKPOINT`
+- Κανένα plaintext credential σε file, script, argv, environment, log ή evidence.
+- Password generation τυχαία PoC-only· μεταδίδεται ως SecureString μέσω stdin/secure channel προς launcher.
+- Admin **δεν** μπορεί να decryptάρει το `broker-runner.cred` (CurrentUser broker)· μπορεί να το διαγράψει/reset.
 
-- `control\audit\anchors\checkpoint.json` = **`LOCALLY_PROTECTED_CHECKPOINT`** (όχι external/immutable).
-- ACL: Administrators/SYSTEM Full· `AIONPoC-Broker` Read only· Client/Agent/Runner No access/Deny.
-- Ελέγχεται από admin-run `aion-poc-audit-verify.mjs` έναντι audit chain/head· admin ενημερώνει checkpoint μετά από verification και καταγράφει στο `control\admin\update-log.jsonl`.
-- Αν παραβιαστεί ολόκληρο το PoC host ή δράσει admin με πλήρη πρόσβαση, audit+checkpoint μπορούν να ξαναγραφτούν· καμία εγγύηση αμεταβλητότητας.
-- Ρητός διαχωρισμός: (1) hash-chain integrity, (2) local checkpoint protection, (3) independent evidence verification, (4) external/WORM audit storage (δεν υλοποιείται σε C1/C2).
-- Interrupted executions: `execution_started` + journal πριν το spawn· σε restart γράφεται `execution_interrupted` (unknown outcome)· verifier απαιτεί αρχικό+τελικό event για κάθε requestId.
+### 5.3 Broker launch model
 
-## 6. Evidence preservation, transfer και rollback (R2)
+| Ερώτημα | Απάντηση |
+|---|---|
+| Ποιος ξεκινά τον broker | Elevated admin test harness |
+| Ποιος εκτελεί τον broker | `AIONPoC-Broker` dedicated local non-admin account |
+| Πώς αποκτάται logon token | `aion-poc-process-launcher.ps1` καλεί `LogonUser(LOGON32_LOGON_BATCH)` με broker credential· `SeBatchLogonRight` στον broker· **interactive logon denied** |
+| Πώς γίνεται credential handoff | Admin decrypts `admin-broker.cred` (CurrentUser admin) σε SecureString → stdin/secure channel → launcher· ποτέ argv/env/log |
+| Πώς δημιουργείται process | `CreateProcessAsUser` με το batch token + Job Object· όχι `Start-Process -Credential`/`runas` |
+| Πώς αποφεύγεται plaintext | SecureString/in-memory μόνο· launcher δεν κάνει log το password· process environment sanitized |
+| Πώς διασφαλίζεται non-admin/SYSTEM | Ο broker τρέχει με token `AIONPoC-Broker` (όχι Administrators/SYSTEM)· startup verification πριν από κάθε IPC λειτουργία |
+| Πώς επαληθεύεται SID/integrity | Ο broker ελέγχει `TokenUser` SID == expected broker SID, `TokenIntegrityLevel` == Medium (όχι High/System), όχι member Administrators/privileged groups· mismatch → fail-closed exit/audit startup error· test harness επιβεβαιώνει ανεξάρτητα |
+| C2 runner launch | Broker decrypts `broker\runner.cred` (CurrentUser broker) → launcher με `LOGON32_LOGON_BATCH` + `CreateProcessAsUser` + Job Object· απαιτούνται μόνο `SeAssignPrimaryTokenPrivilege` + `SeIncreaseQuotaPrivilege` για broker (χωρίς admin group/SeDebug/SeImpersonate/SeTcb)· αν δεν εγκριθούν → νέα σχεδίαση/έγκριση |
 
-### 6.1 Offline VM→host transfer — μοναδικός επιτρεπτός μηχανισμός
-- Host evidence disk image: `<HOST_EVIDENCE_ROOT>\AION-PoC-Evidence-<runId>.vhdx` (ή VMDK) — admin-owned/encrypted at rest optional· καμία πρόσβαση agent/runner.
-- Κατά το export:
-  1. Ο hypervisor admin δημιουργεί/προσαρτά το dedicated evidence disk στη VM ως ξεχωριστό virtual disk (χωρίς shared folder/clipboard/network).
-  2. Mount point στη VM: `C:\AION-PoC-Evidence-Transfer\` (NTFS ACL Administrators/SYSTEM only· agent/runner Deny).
-  3. Admin αντιγράφει το phase1 evidence από `C:\AION-PoC-Evidence\<runId>\` στο transfer disk, επαληθεύει hashes από το transfer disk, κάνει flush/dismount.
-  4. Hypervisor admin detachάρει το disk από τη VM· η VM δεν έχει πλέον πρόσβαση.
-  5. Host admin mount/diattach-read το VHDX offline (read-only) και αντιγράφει στο `<HOST_EVIDENCE_ROOT>\AION-PoC-Evidence-<runId>\phase1\`· επαληθεύει hashes.
-- Αν δεν είναι εφικτό offline VHD attach: **STOP GATE**· δεν επιτρέπεται εναλλακτική μέσω shared folder/clipboard/network χωρίς νέα σχεδίαση/έγκριση.
+**Συμβατότητα με `Start-Process -Credential` / `runas`:** **δεν χρησιμοποιούνται**· δεν θεωρούνται αυτομάτως συμβατά με interactive logon denied και πιθανώς απαιτούν interactive/desktop logon. Το batch-token launcher είναι ο επιλεγμένος μηχανισμός.
 
-### 6.2 Phase 1 — πριν από rollback
-1. **Freeze** producers (stop broker/test harness writes).
-2. **Export VM staging:** `C:\AION-PoC-Evidence\<runId>\` με evidence/logs/ACL/SID reports/VM snapshot ID/commit/runId/timestamps (χωρίς credentials/secrets).
-3. **Phase1 manifest:** `phase1/evidence-manifest.json` + `phase1/SHA256SUMS` για κάθε payload file.
-4. **Verify phase1 hashes** εντός VM.
-5. **Offline transfer** (§6.1) → host `<HOST_EVIDENCE_ROOT>\AION-PoC-Evidence-<runId>\phase1\`· verify hashes στο transfer disk και στο host.
-6. **Independent verification phase1:** reviewer επανυπολογίζει SHA-256/ελέγχει manifest/chain/checkpoint από το host copy.
+### 5.4 Credential lifecycle
 
-### 6.3 Rollback
-- VM: restore στο προ-C1 snapshot (primary) ή cleanup script (αν εγκριθεί local test host).
-- Host harness επιβεβαιώνει αποκατάσταση/απουσία PoC artifacts **μόνο εντός VM**.
+1. **Provisioning:** admin δημιουργεί accounts με τυχαία passwords in-memory· encrypt με DPAPI CurrentUser· γράφει μόνο encrypted blobs με restricted ACL.
+2. **Encryption/Storage:** CurrentUser only· ACLs όπως §5.2· κανένα plaintext/backup/evidence.
+3. **Decryption:** μόνο στο context του προβλεπόμενου principal (admin harness ή broker)· in-memory SecureString.
+4. **Runtime use:** περνά μόνο στον launcher μέσω stdin/secure channel· cleared/disposed μετά το logon.
+5. **Rotation (PoC):** αν χρειαστεί, admin δημιουργεί νέο password, ενημερώνει account, αντικαθιστά blob, διαγράφει παλιό· νέο `runId`/audit record.
+6. **Revocation:** disable/delete PoC account· delete associated blobs· kill processes/tasks.
+7. **Secure cleanup:** delete credential files, reset/delete accounts, delete `admin\cred`/`broker` dirs, VM restore/cleanup· επιβεβαίωση απουσίας.
+8. **Snapshot restore:** επειδή το snapshot είναι pre-PoC, τα νέα accounts/blobs δεν υπάρχουν μετά restore· κάθε evidence με credentials απαγορεύεται· αν snapshot περιέχει credentials, θεωρούνται revoked και απαιτείται rotation/re-provisioning.
 
-### 6.4 Phase 2 — μετά το rollback (υποχρεωτικός δεύτερος κύκλος)
-1. Host harness γράφει **στο host evidence destination** (όχι μέσα στο PoC root):
-   - `phase2/rollback-result.json` (snapshot restore/cleanup result, timestamp, operator, absence check),
-   - `phase2/absence-verification.json` (VM state, PoC accounts/processes/dirs/rules/tasks/services verified absent).
-2. **Phase2 manifest:** `phase2/evidence-manifest.json` + `phase2/SHA256SUMS` που καλύπτουν **όλα** τα τελικά evidence payload files: όλα τα phase1 files + phase2 files (rollback-result/absence), με relative path/bytes/SHA-256/phase/runId. (Το manifest/SHA256SUMS δεν περιλαμβάνει τον εαυτό του· ο reviewer επαληθεύει ότι καλύπτονται όλα τα payload files.)
-3. **Verify phase2 hashes** στο host.
-4. **Host archive/copy:** δημιουργία `AION-PoC-Evidence-<runId>.zip` + `.sha256` σε τελικό admin-controlled review archive (εκτός VM)· verify archive hashes.
-5. **Independent verification phase2:** reviewer επανυπολογίζει hashes, επιβεβαιώνει ότι το phase2 manifest καλύπτει και το `rollback-result.json` και όλα τα phase1 files, και ότι δεν άλλαξε κανένα phase1 payload.
-6. **Rollback success** μόνο όταν: VM restored/cleaned, absence verified, phase2 manifest/archive verified, independent verification ολοκληρωμένη, evidence preserved.
+### 5.5 Acceptance criteria / `REQUIRES_C1_VALIDATION`
+- Καμία plaintext credential αποθήκευση/command line/log/evidence.
+- Καμία χρήση production secret.
+- Κανένα Administrator/SYSTEM token στον broker.
+- SID/integrity verification πριν από IPC· mismatch → fail-closed.
+- Batch logon launcher, DPAPI CurrentUser decrypt boundaries, pipe DACL, ACLs, Job Object, network restriction: **`REQUIRES_C1_VALIDATION`** (δεν παρουσιάζονται ως VERIFIED πριν από εκτέλεση σε isolated VM).
 
-## 7. C1/C2 separation
+## 6. Two-phase evidence finalization & manifests (Correction B)
 
-- **C1:** τρέχει από pre-C1 snapshot· μετά το evidence phase1/independent verification γίνεται rollback (VM restore/cleanup), phase2 manifest/independent verification· C1 evidence archive κλειδώνει (read-only/admin archive) και δεν τροποποιείται από C2.
-- **C2:** ξεκινά **πάντα από νέο καθαρό VM snapshot** (ισοδύναμο του pre-C1 baseline ή εγκεκριμένο `C2-Baseline` snapshot) και **επαναλαμβάνει το εγκεκριμένο C1 provisioning** (ίδια scripts, νέο `runId`, καθόλου C1 accounts/credentials/processes/locks) πριν από το C2 provisioning. Δεν συνεχίζει στο ίδιο VM state μετά το C1 rollback.
-- Κάθε run έχει μοναδικό `runId` (π.χ. `C1-<date>-01`, `C2-<date>-01`), δικό του host evidence folder `<HOST_EVIDENCE_ROOT>\AION-PoC-Evidence-<runId>\`, δικά του manifests/archives.
-- Το C2 δεν γράφει/αλλάζει τίποτα στο C1 evidence folder· C1 evidence παραμένει διατηρημένο και ανεξάρτητα επαληθεύσιμο.
-- Το C2 ακολουθεί τα ίδια βήματα evidence transfer/phase1/rollback/phase2/independent verification (§6).
+### 6.1 Phase 1 — Pre-rollback evidence
+1. Freeze όλων των PoC evidence producers.
+2. Export C1/C2 artifacts σε `C:\AION-PoC-Evidence\<runId>\` (VM staging· χωρίς credentials/secrets).
+3. Δημιουργία `pre-rollback-manifest.json` (phase1 payload).
+4. Υπολογισμός SHA-256 κάθε αρχείου.
+5. Επαλήθευση προσωρινού manifest εντός VM.
+6. Offline transfer (§4) → host destination.
+7. Επαλήθευση μεταφοράς/περιεχομένου στο host· independent verification phase1.
 
-## 8. C2 — OS-isolated Runner PoC (ξεχωριστή έγκριση)
+### 6.2 Phase 2 — Post-rollback evidence
+1. Εκτέλεση εγκεκριμένου rollback.
+2. Δημιουργία `rollback-result.json` στο host evidence destination (όχι μέσα στο PoC root).
+3. Καταγραφή: VM snapshot ID, rollback start/end timestamps, rollback operation ID, αποτέλεσμα καθαρισμού, επιβεβαίωση απουσίας PoC processes/accounts/artifacts μέσα στην VM, τυχόν αποτυχίες/αποκλίσεις.
+4. Ενημέρωση τελικού evidence manifest (`final-evidence-manifest.json`).
+5. Επαναϋπολογισμός SHA-256 όλων των τελικών αρχείων (phase1 + phase2).
+6. Δημιουργία τελικού `SHA256SUMS`.
+7. Τελική επαλήθευση από ανεξάρτητο verifier.
+8. Επιβεβαίωση ότι host-side evidence παραμένει διαθέσιμο/επαληθεύσιμο· host archive/copy verification.
 
-### 8.1 Objects
-- `...\bin\aion-poc-runner-helper.ps1`: protected helper (Job Object + runner process creation/capture/termination).
-- `...\runner\scripts\ops\poc-read-only.mjs`: synthetic read-only fixture tool.
-- `...\runner\data\allowed\sample.json`; `...\runner\data\denied\canary.txt`.
-- `...\fake-workspace\agent-canary.txt`, `secret-canary.txt`.
-- `...\broker\runner.cred` (DPAPI broker CurrentUser) & `AIONPoC-Runner` account (C2 provisioning).
-- `...\evidence\c2\` before export; host evidence separate `<runId>`.
+### 6.3 Host evidence layout
 
-### 8.2 Runner permissions / rights
-- `AIONPoC-Runner`: non-admin, no privileged groups· interactive logon denied· SeBatchLogonRight only· no admin token.
-- ACLs: read/execute runner scripts· read-only allowed data· deny control/bin/evidence/fake-workspace/denied/canaries/credentials.
-- Broker launches runner via helper using `LogonUser(LOGON32_LOGON_BATCH)` + `CreateProcessAsUser` + Job Object· απαιτούνται μόνο τα ελάχιστα broker rights του §4.1.
+```text
+<HOST_EVIDENCE_ROOT>\AION-PoC-Evidence-<runId>\
+├─ phase1\
+│  ├─ pre-rollback-manifest.json
+│  ├─ SHA256SUMS
+│  └─ ...phase1 payload files...
+└─ phase2\
+   ├─ rollback-result.json
+   ├─ absence-verification.json
+   ├─ final-evidence-manifest.json
+   └─ SHA256SUMS
+```
 
-### 8.3 C2 tests
-- Runner identity/SIDs/groups/privileges.
-- Filesystem negative/positive (write/delete/rename/chmod denied· read allowed fixture).
-- Job Object process-tree: parent→child→grandchild· **`parentTerminationVerified`** vs **`processTreeTerminationVerified`** (Job Object/OS evidence).
-- Broker crash: job kill-on-close· restart → journal `execution_interrupted` audit· no descendants.
-- Audit isolation: runner cannot read/write/delete audit· broker logs all requests/outcomes· verifier coverage.
-- Network isolation **stop gate**: outbound TCP/DNS attempt from runner to controlled test endpoint must be denied· αν ο local-account μηχανισμός δεν επιβάλλει αξιόπιστο outbound block, δεν δηλώνεται network isolation και απαιτείται AppContainer/VM εναλλακτική πριν C3.
-- Evidence phase1/transfer/rollback/phase2/independent verification (§6).
+### 6.4 Manifest requirements & rules
+- Διαχωρισμός: `pre-rollback-manifest.json`, `final-evidence-manifest.json`, `SHA256SUMS`.
+- Το `final-evidence-manifest.json` περιλαμβάνει τουλάχιστον: runId, project/repository, source commit SHA, VM identifier, VM snapshot identifier, OS version/build, evidence creation timestamps, artifact paths, artifact sizes, SHA-256 hashes, test run identifiers, pre-rollback status, rollback result reference, final verification status.
+- **Κανένα evidence package δεν χαρακτηρίζεται FINAL ή VERIFIED πριν ολοκληρωθεί η Phase 2.**
+- **Αν η Phase 2 αποτύχει:** το evidence χαρακτηρίζεται `INCOMPLETE`· δεν διαγράφεται προηγούμενο verified copy· δεν δηλώνεται επιτυχές rollback· η διαδικασία σταματά μέχρι επίλυση.
+- **Προστασία τελικού manifest:** SHA-256 δεν είναι απόδειξη αμεταβλητότητας. Το host destination είναι admin-only/not writable από agent/runner· ο independent verifier επαναϋπολογίζει hashes/καλύψεις· διατηρείται read-only/offline copy για reviewer· μελλοντικό external/WORM anchoring εκτός C1/C2 scope· αν παραβιαστεί ο host admin, το lokal manifest μπορεί να ξαναγραφτεί (ρητός περιορισμός).
 
-## 9. C3 prerequisites (δεν εγκρίνονται τώρα)
+## 7. Independent C1/C2 lifecycle (Correction D)
+
+### 7.1 C1 lifecycle
+1. Νέα isolated VM.
+2. Snapshot `C1-BASELINE`.
+3. VM-only baseline.
+4. C1 provisioning.
+5. C1 tests.
+6. C1 evidence export/transfer/phase1 verification.
+7. C1 rollback.
+8. C1 Phase 2 final evidence verification.
+9. Αποθήκευση C1 evidence εκτός VM (host destination/archive).
+
+### 7.2 C2 lifecycle
+1. Νέα isolated VM **ή** επαναφορά σε καθαρό, επαληθευμένο pre-C1 snapshot.
+2. Snapshot `C2-BASELINE`.
+3. Νέο VM-only baseline.
+4. Επανάληψη απαραίτητου C1 provisioning από versioned, reviewed artifacts (ίδιο commit).
+5. Δημιουργία `AIONPoC-Runner`.
+6. C2 provisioning και tests.
+7. C2 evidence export/transfer/phase1 verification.
+8. C2 rollback.
+9. C2 Phase 2 final evidence verification.
+
+### 7.3 Rules / approval gates
+- Το C2 δεν εξαρτάται από μη επαληθευμένη κατάσταση του C1· δεν χρησιμοποιεί credentials του C1· δεν μεταβάλλει/διαγράφει C1 evidence.
+- Κάθε run έχει δικό του `runId`, δικό του VM baseline/snapshot ID, δικό του evidence package/manifest.
+- Επαναχρησιμοποίηση scripts/config μόνο από συγκεκριμένο reviewed commit.
+- Το C2 δεν ξεκινά αυτόματα επειδή ολοκληρώθηκε το C1.
+- Ξεχωριστές εγκρίσεις: C1 approval → C1 execution/review → C2 approval → C2 execution/review → C3 approval (δεν εγκρίνεται ακόμη).
+
+### 7.4 Lifecycle table (values assigned at execution approval time)
+
+| Stage | VM ID | Snapshot ID | Run ID | Host evidence destination | Start condition |
+|---|---|---|---|---|---|
+| C1 | `<C1-VM-ID>` (new isolated VM) | `C1-BASELINE` | `C1-<YYYYMMDD>-<seq>` | `<HOST_EVIDENCE_ROOT>\AION-PoC-Evidence-C1-<YYYYMMDD>-<seq>\` | Ξεχωριστή C1 approval |
+| C2 | `<C2-VM-ID>` (new VM ή clean pre-C1 snapshot) | `C2-BASELINE` | `C2-<YYYYMMDD>-<seq>` | `<HOST_EVIDENCE_ROOT>\AION-PoC-Evidence-C2-<YYYYMMDD>-<seq>\` | Ξεχωριστή C2 approval + C1 review |
+
+## 8. C1/C2 PoC scope details (retained)
+
+### 8.1 C1 files/accounts/ACLs
+- Root `C:\ProgramData\AION-PoC\`· `control\` inheritance disabled· Administrators/SYSTEM Full· Broker scoped rights· Agent/Runner Deny.
+- Files: `bin\aion-poc-broker.mjs`, `bin\aion-poc-process-launcher.ps1`, `bin\aion-poc-audit-verify.mjs`, `bin\aion-poc-export-evidence.ps1`, `bin\aion-poc-provision.ps1`, `bin\aion-poc-cleanup.ps1`, `config\poc-config.json`, `admin\cred\admin-*.cred`, `control\registry\*`, `control\policy\*`, `control\audit\{audit.jsonl,head.json,journal\open-requests.json,anchors\checkpoint.json}`, `control\approvals\{requests,decisions}\`, `control\admin\{update-log.jsonl,state.json}`, `fake-workspace\`, `evidence\c1\`.
+- Accounts C1: `AIONPoC-Broker`, `AIONPoC-Client`, `AIONPoC-Agent` (non-admin, no privileged groups, interactive logon denied, `SeBatchLogonRight` only).
+- Broker: identity/launch/pipe/IPC per §5 and §8.2.
+- Baseline μόνο VM-local (VM OS/snapshot/accounts/tasks/services/firewall/PoC paths)· καμία live OpenClaw.
+
+### 8.2 Pipe/IPC (retained R1 C)
+- Pipe `\\.\pipe\aion-poc-control` DACL: SYSTEM (`S-1-5-18`) Full· Administrators (`S-1-5-32-544`) Full· `AIONPoC-Broker` resolved SID Full· `AIONPoC-Client` resolved SID Read/Write· `AIONPoC-Agent`/`AIONPoC-Runner` Deny· Everyone/Authenticated Users/Users no allow/deny.
+- Γνώση pipe name ≠ πρόσβαση· authn (OS token/SID) ≠ authz (allowlist + operation permission)· μη εξουσιοδοτημένος client → reject + audit.
+- Max request 16 KiB· strict envelope `{version, requestId, toolId, input, approvalId?}`· toolId exact allowlist· input depth ≤8/props ≤32/schema· read timeout 2s· 1 request/connection· processing ≤30s PoC· rate limit 10 req/min per client SID· audit κάθε received/failed/denied/interrupted request.
+
+### 8.3 Audit / `LOCALLY_PROTECTED_CHECKPOINT`
+- `control\audit\anchors\checkpoint.json` = `LOCALLY_PROTECTED_CHECKPOINT`· ACL Administrators/SYSTEM Full· Broker Read only· Client/Agent/Runner No access.
+- Admin verifier checks chain/head/checkpoint/request coverage· admin updates checkpoint with update-log.
+- Δεν είναι external/immutable· host/admin compromise μπορεί να ξαναγράψει audit+checkpoint.
+- Ρητός διαχωρισμός: hash-chain integrity / local checkpoint protection / independent evidence verification / external/WORM (not implemented).
+- Interrupted executions: `execution_started` + journal before spawn· restart → `execution_interrupted`· verifier requires initial+final event per requestId.
+
+### 8.4 C2 scope/tests (retained, separate approval)
+- `AIONPoC-Runner` non-admin· ACLs read/execute runner scripts, read-only allowed data· Deny control/bin/evidence/fake-workspace/denied/canaries.
+- Helper/Job Object: `aion-poc-runner-helper.ps1`· parent→child→grandchild· `parentTerminationVerified` vs `processTreeTerminationVerified` distinct· broker crash kill-on-close + journal interruption audit.
+- Filesystem negative/positive tests· audit isolation test· network isolation stop gate (if local-account cannot enforce reliable outbound block, no network isolation claim; AppContainer/VM alternative required before C3).
+- Evidence export/transfer/phase1/rollback/phase2 per §4–§6 with C2 `runId`.
+
+## 9. C3 prerequisites (not approved)
 1. Truly isolated OpenClaw: νέο profile/state dir/workspace/loopback port/temp credentials· no Telegram/prod sessions/shared secrets.
-2. `/tools/invoke`: πλήρης έλεγχος/απόδειξη ότι δεν επιτρέπει invocation εκτός protected adapter· deny danger/unauthorized tools· εξέταση απενεργοποίησης/περιορισμού.
-3. Control UI: `controlUi.allowInsecureAuth=false` στο isolated profile + negative test insecure access rejected· καμία αλλαγή live config τώρα.
-4. Audit: C1/C2 evidence για chain, `LOCALLY_PROTECTED_CHECKPOINT`, independent verification, failed/interrupted requests.
+2. `/tools/invoke`: prove only protected policy/adapter invocation· deny danger/unauthorized tools· evaluate disabling/restricting endpoint.
+3. Control UI: `controlUi.allowInsecureAuth=false` in isolated profile + insecure access rejected.
+4. Audit: C1/C2 evidence chain/`LOCALLY_PROTECTED_CHECKPOINT`/independent verification/failed/interrupted coverage before adapter.
 
-## 10. Approval checklist & ρητά όρια
-- **C1 ξεχωριστή έγκριση:** isolated VM snapshot· `C:\ProgramData\AION-PoC\` + `C:\AION-PoC-Evidence\` + dedicated evidence VHDX· 3 accounts + ACLs + DPAPI creds· broker launch/pipe/IPC tests· evidence phase1/transfer/rollback/phase2· hypervisor offline VHD mechanism.
-- **C2 ξεχωριστή έγκριση (μόνο μετά C1 review):** fresh clean VM snapshot + repeat approved C1 provisioning· `AIONPoC-Runner` + helper + broker current-user DPAPI runner cred + minimal broker rights· network stop gate· C2 tests/evidence cycles.
-- **Δεν εγκρίνονται:** C3/OpenClaw changes, live Gateway/Telegram/tasks/services/accounts/ACLs/production, `C:\ProgramData\AION\`, integration/activation, permanent services/accounts.
-- **Exit criteria:** C1/C2 evidence exported/verified phase2, C1/C2 independent verification, rollback verified, no live changes, new independent review before C3.
+## 10. Approval checklist / final status
+- **C1:** ξεχωριστή έγκριση για isolated VM, `C:\ProgramData\AION-PoC\`, evidence paths/disk, 3 accounts, ACLs, DPAPI CurrentUser credentials, batch-logon launcher, broker/pipe/IPC tests, phase1/transfer/rollback/phase2 verification.
+- **C2:** ξεχωριστή έγκριση μετά από C1 independent review· new VM/C2-BASELINE snapshot· repeat approved C1 provisioning· runner/helper/minimal broker rights· network stop gate· C2 evidence cycles.
+- **C3/Integration/Activation:** NOT APPROVED.
+- **Ρητά απαγορευμένα:** οποιαδήποτε εκτέλεση C1/C2, provisioning, VM/OS/account/ACL/firewall/service/task/registry αλλαγή, OpenClaw/Gateway/Telegram/hooks/plugins/dispatcher/test/live `.openclaw`/production αλλαγή.
 
-**Τελική θέση:** `C1/C2 PLAN R2 — PLAN ONLY` · **καμία ενέργεια δεν έχει εκτελεστεί** · C1 NOT APPROVED · C2 NOT APPROVED · C3 NOT APPROVED · Integration NOT APPROVED · Activation NOT APPROVED.
+**Τελική θέση:** `C1/C2 PLAN R2 — DOCUMENTATION ONLY` · **καμία ενέργεια δεν έχει εκτελεστεί** · C1 NOT APPROVED · C2 NOT APPROVED · C3 NOT APPROVED · Integration NOT APPROVED · Activation NOT APPROVED.

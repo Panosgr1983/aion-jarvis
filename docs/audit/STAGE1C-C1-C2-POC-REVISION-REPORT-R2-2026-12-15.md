@@ -1,54 +1,67 @@
 # Stage 1C — C1/C2 PoC Execution Plan Revision Report R2
 
+**Τύπος εργασίας:** Documentation-only revision  
 **Ημερομηνία:** 2026-12-15  
-**Baseline commit:** `aac1eadfa74681a39939bbb7b091b647415c6d2e` (R1)  
-**Revision deliverable:** [`STAGE1C-C1-C2-POC-EXECUTION-PLAN-R2-2026-12-15.md`](STAGE1C-C1-C2-POC-EXECUTION-PLAN-R2-2026-12-15.md)  
-**Scope:** Documentation-only revision. Καμία εκτέλεση PoC, καμία αλλαγή συστήματος/OpenClaw/Gateway/Windows/production.  
-**Status:** C1 NOT APPROVED · C2 NOT APPROVED · C3 NOT APPROVED · Integration NOT APPROVED · Activation NOT APPROVED.
+**Repository:** `Panosgr1983/aion-jarvis`  
+**Βάση εργασίας:** commit `aac1eadfa74681a39939bbb7b091b647415c6d2e` (R1)  
+**Final R2 plan:** [`STAGE1C-C1-C2-POC-EXECUTION-PLAN-R2-2026-12-15.md`](STAGE1C-C1-C2-POC-EXECUTION-PLAN-R2-2026-12-15.md)  
+**Status:** PLAN ONLY — C1 NOT APPROVED · C2 NOT APPROVED · C3 NOT APPROVED · Integration NOT APPROVED · Activation NOT APPROVED.
 
-## 1. Πίνακας διορθώσεων R1 → R2
+## 1. Findings table
 
-| Finding | Original state (R1) | Revision (R2) | Verification |
-|---|---|---|---|
-| 1 — VM→host evidence transfer | R1 §2.1 απαγόρευε shared folders/clipboard/host drive/network, αλλά §6.1 απαιτούσε αντιγραφή evidence στον host χωρίς μηχανισμό | **Corrected:** μοναδική επιτρεπτή διαδρομή είναι **offline dedicated evidence virtual disk** (VHDX/VMDK) που προσαρτάται προσωρινά από hypervisor admin, με mount `C:\AION-PoC-Evidence-Transfer\` (admin/SYSTEM only), verify/flush/dismount/detach, host read-only copy σε `<HOST_EVIDENCE_ROOT>\AION-PoC-Evidence-<runId>\phase1\`. Αν δεν υποστηρίζεται virtual disk attach → STOP GATE· καμία εναλλακτική μέσω shared folder/clipboard/network | Document review §2.1, §2.3, §6.1 |
-| 2 — Manifest / rollback-result ordering | R1 δημιουργούσε manifest/verify/host copy/independent check πριν το rollback, μετά έγραφε `rollback-result.json` και το προσέθετε στο ήδη επαληθευμένο manifest | **Corrected:** δύο κύκλοι. **Phase 1** pre-rollback: export → manifest/SHA256SUMS → verify → offline transfer → host copy/verify → independent verification. **Phase 2** post-rollback: host-side `rollback-result.json` + `absence-verification.json` → νέο phase2 manifest/SHA256SUMS που καλύπτει όλα τα phase1+phase2 files → verify → host archive/copy → independent verification. Rollback success μόνο μετά phase2 verification | Document review §6.2–§6.4 |
-| 3 — DPAPI credential handling / launch | R1 ανέφερε γενικά DPAPI credentials και `Start-Process -Credential`, ενώ οι accounts είχαν interactive logon denied | **Corrected:** μόνο **DPAPI CurrentUser** scope (καθόλου LocalMachine). `admin-broker/client/agent.cred` κρυπτογραφούνται από provisioning admin (CurrentUser admin) και decrypt μόνο από admin harness· `broker\runner.cred` (C2) κρυπτογραφείται από broker-context helper με CurrentUser broker και decrypt μόνο από broker. Καμία χρήση `Start-Process -Credential`/`runas`: `aion-poc-process-launcher.ps1` χρησιμοποιεί `LogonUser(LOGON32_LOGON_BATCH)` + `CreateProcessAsUser` + Job Object, με SecureString μέσω stdin/secure channel (ποτέ argv/env/log/plaintext). Τα accounts έχουν `SeBatchLogonRight` μόνο· interactive logon denied παραμένει. C2 broker παίρνει μόνο `SeAssignPrimaryTokenPrivilege` + `SeIncreaseQuotaPrivilege` (όχι admin/SeDebug/SeImpersonate/SeTcb), με εναλλακτική νέα έγκριση αν δεν γίνουν δεκτά | Technical review §3.1, §3.2, §4.1 |
-| 4 — C1/C2 separation after rollback | R1 C2 χρησιμοποιούσε κοινό PoC namespace μετά το C1 rollback χωρίς σαφή starting state | **Corrected:** C1 τελειώνει με rollback/VM restore και phase2 verified evidence archive. C2 ξεκινά **πάντα από νέο καθαρό VM snapshot** και επαναλαμβάνει το εγκεκριμένο C1 provisioning με δικό του `runId` πριν το C2 provisioning. Ξεχωριστά host evidence folders/manifests· C1 evidence read-only και άθικτο από C2 | Document review §7 |
-| Minor — STATUS date | `docs/STATUS.md` header έλεγε «Last updated: Stage 1B R4» παρότι υπήρχαν R1 entries | **Corrected:** header updated σε `2026-12-15 (Stage 1C C1/C2 PoC plan revision R2)` και προστέθηκε R2 update log | File review `docs/STATUS.md` |
+| Finding | R1 problem | R2 correction | Evidence in document | Status |
+|---|---|---|---|---|
+| A — VM→host evidence transfer | R1 §2.1 απαγόρευε shared folders/clipboard/host drive/network, αλλά §6.1 απαιτούσε host copy χωρίς μηχανισμό | Explicit `EVIDENCE_TRANSFER_FROM_VM_TO_HOST`: αξιολογήθηκαν 3 επιλογές· προτεινόμενη default **offline dedicated virtual disk** (VHDX/VMDK) με temporary attach, VM admin copy, flush/dismount/detach, host read-only import, SHA-256 verification, fail-closed, principals, flow diagram· stop gate αν δεν υποστηρίζεται | `§4 EVIDENCE_TRANSFER_FROM_VM_TO_HOST` (4.1–4.5) | PASS (documentation) — runtime validation `REQUIRES_C1_VALIDATION` |
+| B — Manifest ordering / finalization | R1 δημιουργούσε manifest πριν το rollback και μετά πρόσθετε `rollback-result.json`, αφήνοντας το manifest να μην καλύπτει το τελικό evidence | Two-phase: Phase 1 `pre-rollback-manifest.json`/transfer/verify/independent check· Phase 2 `rollback-result.json` + absence verification → `final-evidence-manifest.json`/`SHA256SUMS` covering all phase1+phase2 files → verify → archive/host copy → independent verification· FINAL/VERIFIED only after Phase 2· failure → INCOMPLETE· manifest protection limits documented | `§6 Two-phase evidence finalization & manifests` (6.1–6.4) | PASS (documentation) — runtime validation `REQUIRES_C1_VALIDATION` |
+| C — DPAPI credentials / broker launch | R1 ανέφερε γενικά DPAPI και `Start-Process -Credential` χωρίς scope/decryptor/ACL/credential lifecycle ή συμβατότητα με interactive logon denied | `CREDENTIAL_PROTECTION_AND_BROKER_LAUNCH_MODEL`: CurrentUser vs LocalMachine comparison· επιλογή CurrentUser only + restricted ACLs· exact credential files/decryptors· batch-logon launcher `LogonUser(LOGON32_LOGON_BATCH)` + `CreateProcessAsUser` + Job Object· no `Start-Process -Credential`/`runas`· broker SID/integrity verification before IPC· lifecycle/rotation/revocation/cleanup/snapshot behavior· `REQUIRES_C1_VALIDATION` labels | `§5 CREDENTIAL_PROTECTION_AND_BROKER_LAUNCH_MODEL` (5.1–5.5) | PASS (documentation) — runtime validation `REQUIRES_C1_VALIDATION` |
+| D — C1/C2 lifecycle separation | R1 C2 χρησιμοποιούσε κοινό namespace μετά το C1 rollback χωρίς σαφές starting state/snapshot lifecycle | Independent lifecycles: C1 `C1-BASELINE` → provisioning/tests/evidence/rollback/Phase2· C2 νέα isolated VM ή clean verified pre-C1 snapshot → `C2-BASELINE` → νέο baseline → repeat approved C1 provisioning → runner → tests/evidence/rollback/Phase2· rules/approval gates/lifecycle table με VM ID/snapshot/runId/evidence destination | `§7 Independent C1/C2 lifecycle` (7.1–7.4) | PASS (documentation) — runtime validation `REQUIRES_C1_VALIDATION` |
+| Minor — STATUS date | `docs/STATUS.md` header ανέφερε ακόμη Stage 1B R4 | Header updated σε `2026-12-15 (Stage 1C C1/C2 PoC plan revision R2)`· προστέθηκε R2 update log | `docs/STATUS.md` | PASS |
 
-## 2. Document consistency review
+## 2. `REQUIRES_C1_VALIDATION`
 
-- **Transfer vs isolation:** §2.1 και §6.1 συμφωνούν· η μόνη επιτρεπτή VM→host ροή είναι το offline dedicated evidence virtual disk· δεν υπάρχει αντίφαση με shared folders/clipboard/network.
-- **Manifest coverage:** το phase1 manifest καλύπτει μόνο phase1 payload· το phase2 manifest καλύπτει όλα τα τελικά payload files συμπεριλαμβανομένου του `rollback-result.json`· το `rollback-result.json` γράφεται στο host evidence destination, όχι μέσα στο PoC root που διαγράφεται.
-- **DPAPI scope:** δεν υπάρχει αναφορά σε LocalMachine DPAPI ή `Start-Process -Credential`/`runas` ως launch μηχανισμό· κάθε credential έχει σαφή encryptor/decryptor/ACL.
-- **Interactive logon:** batch logon (`LOGON32_LOGON_BATCH`) + `CreateProcessAsUser` είναι συμβατά με interactive logon denied· τα απαιτούμενα rights καταγράφονται ρητά.
-- **C1/C2 separation:** C2 δεν συνεχίζει σε C1 VM state· νέο snapshot + επανάληψη approved provisioning· ξεχωριστά runIds/evidence.
-- **Paths:** PoC root `C:\ProgramData\AION-PoC\`· VM staging `C:\AION-PoC-Evidence\<runId>\`· transfer mount `C:\AION-PoC-Evidence-Transfer\`· host destination `<HOST_EVIDENCE_ROOT>\AION-PoC-Evidence-<runId>\`· production-proposed `C:\ProgramData\AION\` παραμένει forbidden.
-- **Baseline:** R2 διατηρεί VM-only baseline, χωρίς live OpenClaw/production πρόσβαση.
-- **Checkpoint:** R2 διατηρεί `LOCALLY_PROTECTED_CHECKPOINT` χωρίς external/immutable ισχυρισμό.
-- **Approval gates:** C1/C2/C3, integration, activation παραμένουν NOT APPROVED παντού.
+Τα παρακάτω **δεν** παρουσιάζονται ως VERIFIED· απαιτούν πραγματική εκτέλεση σε εγκεκριμένη isolated VM:
 
-Αποτέλεσμα: **R2 document consistency review PASS** (documentation-only).
+- Offline virtual-disk attach/detach/read-only import και fail-closed συμπεριφορά στον συγκεκριμένο hypervisor.
+- Host-side SHA-256 verification και independent phase1/phase2 verification.
+- ACLs σε `C:\ProgramData\AION-PoC\`, transfer path, host destination και credential files.
+- DPAPI CurrentUser encrypt/decrypt boundaries, ACL protection και μη δυνατότητα admin decrypt του broker-runner credential.
+- Batch-logon launcher (`LOGON32_LOGON_BATCH` + `CreateProcessAsUser` + Job Object), `SeBatchLogonRight`, αποφυγή plaintext σε argv/env/log.
+- Broker πραγματικό token/SID/integrity level (Medium, non-admin), έλεγχος πριν από IPC, απόρριψη μη εξουσιοδοτημένων clients.
+- Pipe DACL/SID allowlist, IPC limits/timeouts/rate limit, audit κάθε αποτυχίας/interruption.
+- C2 broker minimal rights (`SeAssignPrimaryTokenPrivilege`, `SeIncreaseQuotaPrivilege`) και runner launch.
+- Job Object kill-on-close/process-tree verification (`parentTerminationVerified` vs `processTreeTerminationVerified`).
+- Network isolation stop gate και πραγματική συμπεριφορά outbound block.
+- C1/C2 snapshot restore, absence verification, Phase 2 manifest verification και C1/C2 evidence independence.
 
-## 3. Αρχεία που άλλαξαν (public repo commit)
+## 3. Document consistency review
 
-- **Added:** `docs/audit/STAGE1C-C1-C2-POC-EXECUTION-PLAN-R2-2026-12-15.md`
-- **Added:** `docs/audit/STAGE1C-C1-C2-POC-REVISION-REPORT-R2-2026-12-15.md`
-- **Updated (record only):** `README.md`, `docs/STATUS.md`, `CHANGELOG.md`
-- **Unchanged:** `ops/run.mjs`, `ops/registry/*`, `ops/tests/*`, `SECURITY.md`, `docs/ARCHITECTURE.md`, `docs/TEST-RESULTS.md`, R1 plan/report, όλα τα προηγούμενα audit reports.
-- R1 και αρχικό plan διατηρούνται ως ιστορικά· το R2 είναι το τρέχον σχέδιο.
+- Καμία αναφορά σε live OpenClaw/`.openclaw` baseline ή production data.
+- Καμία χρήση πραγματικών credentials/secrets/endpoints.
+- Ρητός διαχωρισμός VM evidence staging / transfer mount / host evidence destination· `C:\ProgramData\AION\` παραμένει forbidden.
+- Κανένα snapshot restore πριν από επιτυχή offline transfer + host SHA-256 verification + independent phase1 verification.
+- `final-evidence-manifest.json` περιλαμβάνει/explicitly references `rollback-result.json` και όλα τα phase1+phase2 files· Phase 2 verification μετά το rollback.
+- DPAPI scope/credentials/broker launch/credential lifecycle ακριβώς ορισμένα· broker non-admin· SID/integrity verification πριν από IPC.
+- C1/C2 ανεξάρτητα VM/snapshot/run IDs· C2 δεν εξαρτάται από μη επαληθευμένη C1 κατάσταση· C1 evidence preserved.
+- R1 plan/report παραμένουν διαθέσιμα ως ιστορικά· R2 είναι το τρέχον plan.
+- Approval gates ξεχωριστά· README/STATUS/CHANGELOG συμφωνούν.
+- Κανένα source/config/test artifact δεν άλλαξε.
 
-## 4. Τελική δήλωση
+**Consistency result:** PASS (documentation-only).
+
+## 4. Changed files (public repo commit)
+
+- Added: `docs/audit/STAGE1C-C1-C2-POC-EXECUTION-PLAN-R2-2026-12-15.md` (final R2 revision; supersedes earlier R2 draft in history)
+- Added: `docs/audit/STAGE1C-C1-C2-POC-REVISION-REPORT-R2-2026-12-15.md`
+- Updated: `README.md`, `docs/STATUS.md`, `CHANGELOG.md`
+- Unchanged: `ops/run.mjs`, `ops/registry/*`, `ops/tests/*`, `SECURITY.md`, `docs/ARCHITECTURE.md`, `docs/TEST-RESULTS.md`, R1 plan/report, all prior audit reports.
+
+## 5. Τελική δήλωση
 
 - **Documentation-only changes.**
-- **No PoC execution.**
-- **No Windows configuration changes.**
-- **No OpenClaw/Gateway changes.**
-- **No new accounts, services or tasks.**
+- **No C1/C2 execution.**
+- **No Windows/VM/account/ACL/firewall/service/task/registry changes.**
+- **No OpenClaw/Gateway/Telegram/hooks/plugins/dispatcher/test changes.**
 - **No production access.**
-- **C1 remains NOT APPROVED.**
-- **C2 remains NOT APPROVED.**
-- **C3 remains NOT APPROVED.**
-- **Integration and Activation remain NOT APPROVED.**
+- **C1 NOT APPROVED · C2 NOT APPROVED · C3 NOT APPROVED · Integration NOT APPROVED · Activation NOT APPROVED.**
 
 **Απαιτείται νέα, ξεχωριστή έγκριση από τον ιδιοκτήτη του συστήματος πριν από οποιαδήποτε C1 execution.**
