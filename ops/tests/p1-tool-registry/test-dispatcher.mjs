@@ -105,6 +105,10 @@ function childPidPath(fixture) {
   return path.join(fixture, 'ops', 'tests', 'p1-tool-registry', 'fixtures', 'spawned.child.pid');
 }
 
+function lockPath(fixture) {
+  return path.join(fixture, 'ops', 'state', 'tool-audit.lock');
+}
+
 function runCase(fixture, args, timeout = 180000, input = undefined) {
   const result = spawnSync(process.execPath, [path.join(fixture, 'ops', 'run.mjs'), ...args], {
     cwd: fixture,
@@ -371,6 +375,66 @@ test('audit tamper is detected before spawn', () => {
   assert(res.status === 8, `expected exit 8, got ${res.status}: ${res.stdout}`);
   assert(res.json && res.json.error === 'AUDIT_INTEGRITY_FAILED', `unexpected envelope ${res.stdout}`);
   assert(!fs.existsSync(markerPath(fixture)), 'tool spawned despite audit tamper');
+});
+
+test('stale lock with dead owner is recovered', () => {
+  const fixture = markerFixture('stalelock');
+  fs.writeFileSync(lockPath(fixture), JSON.stringify({ pid: 2147483646, ts: Date.now(), token: 'dead-owner' }), 'utf8');
+  const res = runStdinCase(fixture, ['aion.aion-search'], '{}');
+  assert(res.status === 0, `expected exit 0, got ${res.status}: ${res.stdout}`);
+  assert(!fs.existsSync(lockPath(fixture)), 'recovered stale lock was not removed');
+});
+
+test('lock replaced by a foreign owner is not removed on release', () => {
+  const fixture = markerFixture('steallock', 'steal');
+  const res = runStdinCase(fixture, ['aion.aion-search'], '{}');
+  assert(res.status === 0, `expected exit 0, got ${res.status}: ${res.stdout}`);
+  assert(fs.existsSync(lockPath(fixture)), 'foreign lock was removed on release');
+  const info = JSON.parse(fs.readFileSync(lockPath(fixture), 'utf8'));
+  assert(info.token === 'foreign-token', 'foreign lock ownership changed');
+});
+
+test('taskkill failure leaves termination unverified (fault injection)', () => {
+  const fixture = markerFixture('killfail', 'tree', null, 800);
+  const runner = path.join(fixture, 'ops', 'run.mjs');
+  const original = fs.readFileSync(runner, 'utf8');
+  const patched = original.replace("'taskkill.exe'", "'taskkill-failure-injection.exe'");
+  assert(patched !== original, 'failed to patch taskkill executable');
+  fs.writeFileSync(runner, patched, 'utf8');
+  const res = runStdinCase(fixture, ['aion.aion-search'], '{}', 30000);
+  assert(res.status === 5 && res.json?.error === 'TIMEOUT', `unexpected result ${res.stdout}`);
+  assert(res.json.terminationVerified === false, 'termination should be unverified when taskkill fails');
+  const parentPid = Number(fs.readFileSync(pidPath(fixture), 'utf8').trim());
+  const childPid = Number(fs.readFileSync(childPidPath(fixture), 'utf8').trim());
+  if (isAlive(parentPid)) {
+    spawnSync('taskkill.exe', ['/PID', String(parentPid), '/T', '/F'], { windowsHide: true, stdio: 'ignore', timeout: 10000 });
+  }
+  if (isAlive(childPid)) {
+    spawnSync('taskkill.exe', ['/PID', String(childPid), '/T', '/F'], { windowsHide: true, stdio: 'ignore', timeout: 10000 });
+  }
+  assert(!isAlive(parentPid) && !isAlive(childPid), 'fault-injection cleanup failed');
+});
+
+test('registry directory junction is rejected', () => {
+  const fixture = markerFixture('regjunction');
+  const registryDir = path.join(fixture, 'ops', 'registry');
+  const realDir = path.join(fixture, 'ops', 'registry-real');
+  fs.renameSync(registryDir, realDir);
+  fs.symlinkSync(realDir, registryDir, 'junction');
+  const res = runStdinCase(fixture, ['aion.aion-search'], '{}');
+  assert(res.status === 8 && res.json?.error === 'REGISTRY_INVALID', `unexpected result ${res.stdout}`);
+  assert(!fs.existsSync(markerPath(fixture)), 'tool spawned through registry junction');
+});
+
+test('audit state directory junction is rejected', () => {
+  const fixture = markerFixture('statejunction');
+  const stateDir = path.join(fixture, 'ops', 'state');
+  const realDir = path.join(fixture, 'ops', 'state-real');
+  fs.renameSync(stateDir, realDir);
+  fs.symlinkSync(realDir, stateDir, 'junction');
+  const res = runStdinCase(fixture, ['aion.aion-search'], '{}');
+  assert(res.status === 8 && res.json?.error === 'AUDIT_UNAVAILABLE', `unexpected result ${res.stdout}`);
+  assert(!fs.existsSync(markerPath(fixture)), 'tool spawned through audit state junction');
 });
 
 fs.rmSync(TMP_ROOT, { recursive: true, force: true });

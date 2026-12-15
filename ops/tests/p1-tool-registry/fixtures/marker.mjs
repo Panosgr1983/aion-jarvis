@@ -18,6 +18,13 @@ if (mode === 'tree') {
   fs.writeFileSync(path.join(fixtureDir, 'spawned.child.pid'), String(child.pid), 'utf8');
   await new Promise((resolve) => setTimeout(resolve, 60000));
 }
+if (mode === 'steal') {
+  fs.writeFileSync(
+    path.join('ops', 'state', 'tool-audit.lock'),
+    JSON.stringify({ pid: process.pid, ts: Date.now(), token: 'foreign-token' }),
+    'utf8',
+  );
+}
 if (mode === 'large') {
   console.log('x'.repeat(1100000));
 }

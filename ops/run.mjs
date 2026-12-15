@@ -113,6 +113,7 @@ function sanitizedEnv() {
 
 let auditChain = { count: 0, lastHash: AUDIT_GENESIS };
 let lockHeld = false;
+let lockToken = null;
 
 function sleepSync(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -128,8 +129,50 @@ function processAlive(pid) {
   }
 }
 
+function firstSymlinkComponent(target) {
+  const rel = path.relative(ROOT, target);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return false;
+  let current = ROOT;
+  for (const part of rel.split(path.sep)) {
+    current = path.join(current, part);
+    try {
+      if (fs.lstatSync(current).isSymbolicLink()) return true;
+    } catch (error) {
+      if (error?.code === 'ENOENT') return false;
+      return true;
+    }
+  }
+  return false;
+}
+
+function readStdinLimited(maxBytes) {
+  const chunks = [];
+  let total = 0;
+  const chunkSize = 16 * 1024;
+  const buffer = Buffer.alloc(chunkSize);
+  while (true) {
+    let bytesRead;
+    try {
+      bytesRead = fs.readSync(0, buffer, 0, chunkSize, null);
+    } catch (error) {
+      if (error?.code === 'EAGAIN') {
+        sleepSync(10);
+        continue;
+      }
+      if (error?.code === 'EOF') break;
+      return { error: `Could not read stdin: ${error.message}` };
+    }
+    if (bytesRead === 0) break;
+    total += bytesRead;
+    if (total > maxBytes) return { tooLarge: true };
+    chunks.push(Buffer.from(buffer.subarray(0, bytesRead)));
+  }
+  return { raw: Buffer.concat(chunks, total).toString('utf8') };
+}
+
 function validStateDir() {
   const dir = path.dirname(AUDIT_PATH);
+  if (firstSymlinkComponent(dir)) return false;
   try {
     const st = fs.lstatSync(dir);
     return st.isDirectory() && !st.isSymbolicLink();
@@ -140,6 +183,7 @@ function validStateDir() {
 
 function acquireAuditLock() {
   const stateDir = path.dirname(AUDIT_PATH);
+  if (firstSymlinkComponent(stateDir)) return { ok: false, error: 'AUDIT_UNAVAILABLE' };
   try {
     if (!fs.existsSync(stateDir)) {
       fs.mkdirSync(stateDir, { recursive: true });
@@ -151,27 +195,67 @@ function acquireAuditLock() {
   }
   const startedAt = Date.now();
   while (true) {
+    const token = crypto.randomUUID();
     try {
       const fd = fs.openSync(AUDIT_LOCK_PATH, 'wx');
       try {
-        fs.writeFileSync(fd, JSON.stringify({ pid: process.pid, ts: Date.now() }), 'utf8');
+        fs.writeFileSync(fd, JSON.stringify({ pid: process.pid, ts: Date.now(), token }), 'utf8');
       } finally {
         fs.closeSync(fd);
       }
       lockHeld = true;
+      lockToken = token;
       return { ok: true };
     } catch (error) {
       if (error?.code !== 'EEXIST') return { ok: false, error: 'AUDIT_LOCK_FAILED' };
       try {
-        const info = JSON.parse(fs.readFileSync(AUDIT_LOCK_PATH, 'utf8'));
-        const age = Date.now() - Number(info.ts || 0);
-        const ownerDead = !processAlive(Number(info.pid));
-        if (ownerDead || age > AUDIT_LOCK_STALE_MS) {
-          fs.rmSync(AUDIT_LOCK_PATH, { force: true });
-          continue;
+        if (fs.lstatSync(AUDIT_LOCK_PATH).isSymbolicLink()) return { ok: false, error: 'AUDIT_LOCK_FAILED' };
+      } catch (statError) {
+        if (statError?.code === 'ENOENT') continue;
+        return { ok: false, error: 'AUDIT_LOCK_FAILED' };
+      }
+      let stale = false;
+      let staleSnapshot = null;
+      try {
+        const raw = fs.readFileSync(AUDIT_LOCK_PATH, 'utf8');
+        let info = null;
+        try { info = JSON.parse(raw); } catch {}
+        if (info && Number.isInteger(info.pid) && info.pid > 0 && typeof info.token === 'string') {
+          if (!processAlive(info.pid)) {
+            stale = true;
+            staleSnapshot = { pid: info.pid, token: info.token };
+          }
+        } else {
+          let stat = null;
+          try { stat = fs.lstatSync(AUDIT_LOCK_PATH); } catch {}
+          if (stat && Date.now() - stat.mtimeMs > AUDIT_LOCK_STALE_MS) stale = true;
         }
       } catch {
-        // A concurrent writer may be between create and write; retry until timeout.
+        // Lock vanished, is unreadable, or is changing; retry until timeout.
+      }
+      if (stale) {
+        try {
+          if (staleSnapshot) {
+            const current = JSON.parse(fs.readFileSync(AUDIT_LOCK_PATH, 'utf8'));
+            if (
+              current &&
+              current.pid === staleSnapshot.pid &&
+              current.token === staleSnapshot.token &&
+              !processAlive(current.pid)
+            ) {
+              fs.rmSync(AUDIT_LOCK_PATH, { force: true });
+              continue;
+            }
+          } else {
+            const stat = fs.lstatSync(AUDIT_LOCK_PATH);
+            if (Date.now() - stat.mtimeMs > AUDIT_LOCK_STALE_MS) {
+              fs.rmSync(AUDIT_LOCK_PATH, { force: true });
+              continue;
+            }
+          }
+        } catch {
+          // Another contender changed the lock; re-evaluate on the next iteration.
+        }
       }
       if (Date.now() - startedAt >= AUDIT_LOCK_TIMEOUT_MS) {
         return { ok: false, error: 'AUDIT_LOCK_TIMEOUT' };
@@ -183,8 +267,17 @@ function acquireAuditLock() {
 
 function releaseAuditLock() {
   if (!lockHeld) return;
+  const token = lockToken;
   lockHeld = false;
-  try { fs.rmSync(AUDIT_LOCK_PATH, { force: true }); } catch {}
+  lockToken = null;
+  try {
+    const current = JSON.parse(fs.readFileSync(AUDIT_LOCK_PATH, 'utf8'));
+    if (current && current.pid === process.pid && current.token === token) {
+      fs.rmSync(AUDIT_LOCK_PATH, { force: true });
+    }
+  } catch {
+    // Never remove a lock that cannot be proven to belong to this process.
+  }
 }
 
 function auditRecordHash(record) {
@@ -319,16 +412,14 @@ function parseCli(argv) {
   if (rest.length !== 1 || rest[0] !== '--stdin') {
     return { toolId, input: null, error: 'Input must be a JSON object on stdin via --stdin; arbitrary arguments are forbidden.' };
   }
-  let raw;
-  try {
-    const buffer = fs.readFileSync(0);
-    if (buffer.length > MAX_INPUT_BYTES) {
-      return { toolId, input: null, error: `Input exceeds ${MAX_INPUT_BYTES} bytes.` };
-    }
-    raw = buffer.toString('utf8');
-  } catch (error) {
-    return { toolId, input: null, error: `Could not read stdin: ${error.message}` };
+  const inputRead = readStdinLimited(MAX_INPUT_BYTES);
+  if (inputRead.tooLarge) {
+    return { toolId, input: null, error: `Input exceeds ${MAX_INPUT_BYTES} bytes.` };
   }
+  if (inputRead.error) {
+    return { toolId, input: null, error: inputRead.error };
+  }
+  const raw = inputRead.raw;
   try {
     const parsed = JSON.parse(raw);
     if (!isPlainObject(parsed)) return { toolId, input: null, error: 'Input must be a JSON object.' };
@@ -389,6 +480,8 @@ function validInputArgs(inputArgs) {
 }
 
 function loadRegistry() {
+  if (firstSymlinkComponent(REGISTRY_PATH)) return { error: 'REGISTRY_INVALID' };
+  if (firstSymlinkComponent(REGISTRY_HASH_PATH)) return { error: 'REGISTRY_INTEGRITY_FAILED' };
   let raw;
   try {
     const st = fs.lstatSync(REGISTRY_PATH);

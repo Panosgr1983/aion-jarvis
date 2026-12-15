@@ -1,6 +1,6 @@
 # Test Results
 
-Recorded on **2026-12-15** from the isolated development worktree, including the response to independent review of commit `617e2f4`. These results describe the dispatcher when invoked directly in that environment; they do **not** prove that the live Jarvis runtime is forced to use it (F2) or that tools are OS-level read-only (F7).
+Recorded on **2026-12-15** from the isolated development worktree after Stage 1B R3. These results describe the dispatcher when invoked directly in that environment; they do **not** prove that the live Jarvis runtime is forced to use it (F2) or that tools are OS-level read-only (F7).
 
 ## Public self-contained security suite
 
@@ -32,8 +32,15 @@ PASS output limit triggers OUTPUT_TOO_LARGE and verifies termination
 PASS oversized stdin rejected
 PASS audit tamper detected before spawn
 PASS concurrent calls serialize and keep a valid audit chain
+PASS bounded stdin streaming rejects before EOF without reading whole input
+PASS stale lock with dead owner is recovered
+PASS lock with live owner is not reclaimed based on age alone
+PASS lock replaced by a foreign owner is not removed on release
+PASS taskkill failure leaves termination unverified (fault injection)
+PASS registry directory junction is rejected
+PASS audit state directory junction is rejected
 
-SUMMARY total=19 passed=19 failed=0
+SUMMARY total=26 passed=26 failed=0
 ```
 
 The public suite builds temporary fixtures containing the dispatcher, a marker tool, and a minimal registry. It does not require the private scripts or `ops/lib`.
@@ -62,7 +69,7 @@ PASS path traversal field rejected
 PASS missing required input field rejected
 PASS shell metacharacters are not executed
 PASS permission denial rejects before spawn
-PASS timeout kills tool and audits TIMEOUT
+PASS timeout kills tool process tree and audits TIMEOUT
 PASS audit log failure rejects before spawn
 PASS missing registry rejected
 PASS malformed registry rejected
@@ -72,14 +79,17 @@ PASS extra registry ID rejected
 PASS registry tamper without hash update rejected
 PASS missing registry hash rejected
 PASS JSON is accepted via stdin
-PASS output size limit triggers OUTPUT_TOO_LARGE
+PASS output size limit triggers OUTPUT_TOO_LARGE and verifies termination
 PASS oversized stdin input is rejected
 PASS audit tamper is detected before spawn
+PASS stale lock with dead owner is recovered
+PASS lock replaced by a foreign owner is not removed on release
+PASS taskkill failure leaves termination unverified (fault injection)
+PASS registry directory junction is rejected
+PASS audit state directory junction is rejected
 
-SUMMARY total=26 passed=26 failed=0
+SUMMARY total=31 passed=31 failed=0
 ```
-
-The test harness no longer silently rewrites `--input` calls: positive/invalid-input cases call `runStdinCase()` with `--stdin` explicitly.
 
 ## Real dispatcher executions
 
@@ -98,7 +108,7 @@ Prior Stage 1 read-only snapshot around execution: **2,631 files → 0 changed**
 
 - The private suite requires `ops/aion-search.ps1`, `ops/verify.mjs`, `ops/tool-registry.mjs`, `ops/tools-index.mjs`, and `ops/lib`, which are not included in this repository; use the public self-contained suite for independent reproduction.
 - The dispatcher is Windows-oriented (PowerShell executable mapping and `taskkill` process-tree termination).
-- **F4 remains PARTIAL:** normal termination is verified via PID/process-tree checks, but `taskkill` failure injection (missing binary/access denied) has not been tested.
-- **F5 remains PARTIAL:** locking and concurrent calls are tested, but the audit sink is not tamper-proof/independent.
-- **F6 remains PARTIAL:** bounded output/input and extra symlink checks are implemented, but dedicated symlink/reparse fixtures and full audit-parent validation remain pending.
-- **F1/F2/F7:** no admin-owned control path, runtime bypass prevention, or OS-level read-only enforcement is claimed. See [`audit/P1-INDEPENDENT-REVIEW-RESPONSE-2026-12-15.md`](audit/P1-INDEPENDENT-REVIEW-RESPONSE-2026-12-15.md).
+- **F4 remains PARTIAL:** normal termination and taskkill failure injection are covered, but independent proof for all descendants/orphans remains pending.
+- **F5 remains PARTIAL:** lock ownership and recovery are tested, but the audit sink is not tamper-proof/independent.
+- **F6 remains PARTIAL:** bounded streaming stdin and directory junction checks are covered, but filesystem TOCTOU and exhaustive reparse-point coverage remain pending.
+- **F1/F2/F7:** no admin-owned control path, runtime bypass prevention, or OS-level read-only enforcement is claimed. See [`audit/P1-STAGE1B-R3-REVIEW-RESPONSE-2026-12-15.md`](audit/P1-STAGE1B-R3-REVIEW-RESPONSE-2026-12-15.md) and [`audit/P1-F7-OS-READ-ONLY-FEASIBILITY-2026-12-15.md`](audit/P1-F7-OS-READ-ONLY-FEASIBILITY-2026-12-15.md).

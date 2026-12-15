@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-15 — Stage 1B R3 reliability & resource hardening
+
+- F6: replaced full stdin read with bounded streaming read (16 KiB chunks, stop immediately above 64 KiB); added no-EOF streaming test.
+- F5: added per-process lock tokens, ownership-verified release, revalidated dead-owner stale recovery, and no age-only reclaim of live-owner locks.
+- F4: added taskkill failure-injection test confirming `terminationVerified: false` on failure.
+- F6: added registry and audit-state directory junction tests and symlink-component checks before registry/hash/audit use.
+- Added F7 OS-level read-only feasibility assessment (no OS/ACL/account changes).
+- Private/workspace suite 31/31 PASS; public self-contained suite 26/26 PASS; real approved tools 4/4 exit 0.
+- Status remains **NOT READY**: F1/F2/F7 OPEN; F4/F5/F6 PARTIAL; no activation.
+
 ## 2026-12-15 — Independent review response (R2)
 
 - Accepted independent review findings for commit `617e2f4`: F1 OPEN, F2 OPEN, F4/F5/F6 PARTIAL, F7 NEW OPEN.
@@ -15,6 +25,6 @@
 
 - Published the isolated P1 allowlisted tool dispatcher (`ops/run.mjs`).
 - Published the explicit four-tool registry and SHA-256 integrity anchor.
-- Published the 25-test dispatcher suite and fixture.
+- Published the dispatcher test suite and fixture.
 - Published sanitized implementation, readiness, hardening, and Stage 1B gap reports.
-- Documented current status: F3–F6 closed (as initially reported); F1 partial; F2 open; integration **NOT READY**; no live activation.
+- Documented status: integration **NOT READY**; no live activation.

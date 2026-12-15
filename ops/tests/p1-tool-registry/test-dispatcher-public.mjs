@@ -97,6 +97,40 @@ function runStdinAsync(fixture, args, input) {
   });
 }
 
+function runStreamingStdin(fixture, args, payload, timeoutMs = 8000) {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [path.join(fixture, 'ops', 'run.mjs'), ...args, '--stdin'], {
+      cwd: fixture,
+      windowsHide: true,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { child.stdin.destroy(); } catch {}
+      resolve(result);
+    };
+    const timer = setTimeout(() => {
+      try { child.kill(); } catch {}
+      finish({ timedOut: true, status: null, stdout, stderr, json: null });
+    }, timeoutMs);
+    child.stdin.on('error', () => {});
+    child.stdout.on('data', (chunk) => { stdout += chunk.toString('utf8'); });
+    child.stderr.on('data', (chunk) => { stderr += chunk.toString('utf8'); });
+    child.on('error', (error) => finish({ timedOut: false, status: null, stdout, stderr, json: null, error: error.message }));
+    child.on('close', (status) => {
+      let json = null;
+      try { json = JSON.parse(stdout.trim().split(/\r?\n/).pop()); } catch {}
+      finish({ timedOut: false, status, stdout, stderr, json });
+    });
+    child.stdin.write(payload);
+  });
+}
+
 function fixturePath(fixture, name) {
   return path.join(fixture, FIXTURE_DIR, name);
 }
@@ -104,6 +138,7 @@ function fixturePath(fixture, name) {
 function markerPath(fixture) { return fixturePath(fixture, 'spawned.marker'); }
 function pidPath(fixture) { return fixturePath(fixture, 'spawned.pid'); }
 function childPidPath(fixture) { return fixturePath(fixture, 'spawned.child.pid'); }
+function lockPath(fixture) { return path.join(fixture, 'ops', 'state', 'tool-audit.lock'); }
 
 function isAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
@@ -309,7 +344,91 @@ test('concurrent calls serialize and keep a valid audit chain', async () => {
   }
   const head = JSON.parse(fs.readFileSync(path.join(fixture, 'ops', 'state', 'tool-audit.head.json'), 'utf8'));
   assert(head.count === 2 && head.lastHash === prevHash, 'audit head mismatch');
-  assert(!fs.existsSync(path.join(fixture, 'ops', 'state', 'tool-audit.lock')), 'stale audit lock');
+  assert(!fs.existsSync(lockPath(fixture)), 'stale audit lock');
+});
+
+test('bounded stdin streaming rejects before EOF without reading whole input', async () => {
+  const fixture = makeFixture('public-streaming');
+  const payload = `{"pad":"${'a'.repeat(70 * 1024)}"}`;
+  const res = await runStreamingStdin(fixture, ['aion.aion-search'], payload);
+  assert(!res.timedOut, 'dispatcher waited for full stdin EOF instead of stopping at the limit');
+  assert(res.status === 2 && res.json?.error === 'INVALID_ARGS', `unexpected result ${res.stdout}`);
+  assert(!fs.existsSync(markerPath(fixture)), 'tool spawned despite oversized input');
+});
+
+test('stale lock with dead owner is recovered', () => {
+  const fixture = makeFixture('public-stalelock');
+  fs.writeFileSync(lockPath(fixture), JSON.stringify({ pid: 2147483646, ts: Date.now(), token: 'dead-owner' }), 'utf8');
+  const res = runStdin(fixture, ['aion.aion-search'], {});
+  assert(res.status === 0, `expected exit 0, got ${res.status}: ${res.stdout}`);
+  assert(!fs.existsSync(lockPath(fixture)), 'recovered stale lock was not removed');
+});
+
+test('lock with live owner is not reclaimed based on age alone', () => {
+  const fixture = makeFixture('public-livelock');
+  fs.writeFileSync(lockPath(fixture), JSON.stringify({
+    pid: process.pid,
+    ts: Date.now() - 24 * 60 * 60 * 1000,
+    token: 'live-owner',
+  }), 'utf8');
+  const res = runStdin(fixture, ['aion.aion-search'], '{}', 30000);
+  assert(res.status === 8 && res.json?.error === 'AUDIT_LOCK_TIMEOUT', `unexpected result ${res.stdout}`);
+  assert(fs.existsSync(lockPath(fixture)), 'live-owner lock was deleted');
+  const kept = JSON.parse(fs.readFileSync(lockPath(fixture), 'utf8'));
+  assert(kept.token === 'live-owner' && kept.pid === process.pid, 'live-owner lock was modified');
+  assert(!fs.existsSync(markerPath(fixture)), 'tool spawned while live lock was held');
+});
+
+test('lock replaced by a foreign owner is not removed on release', () => {
+  const fixture = makeFixture('public-steallock', 'steal');
+  const res = runStdin(fixture, ['aion.aion-search'], {});
+  assert(res.status === 0, `expected exit 0, got ${res.status}: ${res.stdout}`);
+  assert(fs.existsSync(lockPath(fixture)), 'foreign lock was removed on release');
+  const info = JSON.parse(fs.readFileSync(lockPath(fixture), 'utf8'));
+  assert(info.token === 'foreign-token', 'foreign lock ownership changed');
+});
+
+test('taskkill failure leaves termination unverified (fault injection)', () => {
+  const fixture = makeFixture('public-killfail', 'tree', 800);
+  const runner = path.join(fixture, 'ops', 'run.mjs');
+  const original = fs.readFileSync(runner, 'utf8');
+  const patched = original.replace("'taskkill.exe'", "'taskkill-failure-injection.exe'");
+  assert(patched !== original, 'failed to patch taskkill executable');
+  fs.writeFileSync(runner, patched, 'utf8');
+  const res = runStdin(fixture, ['aion.aion-search'], {}, 30000);
+  assert(res.status === 5 && res.json?.error === 'TIMEOUT', `unexpected result ${res.stdout}`);
+  assert(res.json.terminationVerified === false, 'termination should be unverified when taskkill fails');
+  const parentPid = Number(fs.readFileSync(pidPath(fixture), 'utf8').trim());
+  const childPid = Number(fs.readFileSync(childPidPath(fixture), 'utf8').trim());
+  if (isAlive(parentPid)) {
+    spawnSync('taskkill.exe', ['/PID', String(parentPid), '/T', '/F'], { windowsHide: true, stdio: 'ignore', timeout: 10000 });
+  }
+  if (isAlive(childPid)) {
+    spawnSync('taskkill.exe', ['/PID', String(childPid), '/T', '/F'], { windowsHide: true, stdio: 'ignore', timeout: 10000 });
+  }
+  assert(!isAlive(parentPid) && !isAlive(childPid), 'fault-injection cleanup failed');
+});
+
+test('registry directory junction is rejected', () => {
+  const fixture = makeFixture('public-regjunction');
+  const registryDir = path.join(fixture, 'ops', 'registry');
+  const realDir = path.join(fixture, 'ops', 'registry-real');
+  fs.renameSync(registryDir, realDir);
+  fs.symlinkSync(realDir, registryDir, 'junction');
+  const res = runStdin(fixture, ['aion.aion-search'], {});
+  assert(res.status === 8 && res.json?.error === 'REGISTRY_INVALID', `unexpected result ${res.stdout}`);
+  assert(!fs.existsSync(markerPath(fixture)), 'tool spawned through registry junction');
+});
+
+test('audit state directory junction is rejected', () => {
+  const fixture = makeFixture('public-statejunction');
+  const stateDir = path.join(fixture, 'ops', 'state');
+  const realDir = path.join(fixture, 'ops', 'state-real');
+  fs.renameSync(stateDir, realDir);
+  fs.symlinkSync(realDir, stateDir, 'junction');
+  const res = runStdin(fixture, ['aion.aion-search'], {});
+  assert(res.status === 8 && res.json?.error === 'AUDIT_UNAVAILABLE', `unexpected result ${res.stdout}`);
+  assert(!fs.existsSync(markerPath(fixture)), 'tool spawned through audit state junction');
 });
 
 for (const entry of tests) {
