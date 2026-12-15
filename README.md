@@ -4,6 +4,18 @@ Public, sanitized source release of the **P1 allowlisted tool dispatcher** for t
 
 > **Status:** isolated implementation and Stage 1B hardening only. **Not activated in Jarvis.** Integration readiness is **NOT READY** after Stage 1B R4: **F1 OPEN**, **F2 OPEN**, **F4 PARTIAL**, **F5 PARTIAL**, **F6 PARTIAL**, **F7 OPEN**.
 
+## Stage 1C — Protected Execution Architecture (design only)
+
+The next phase is documented in:
+
+- [Protected Execution Architecture](docs/audit/STAGE1C-PROTECTED-EXECUTION-ARCHITECTURE-2026-12-15.md)
+- [Protected Control Plane Design](docs/audit/STAGE1C-PROTECTED-CONTROL-PLANE-DESIGN-2026-12-15.md)
+- [Runtime Enforcement Inventory & Design](docs/audit/STAGE1C-RUNTIME-ENFORCEMENT-DESIGN-2026-12-15.md)
+- [OS Isolation Design](docs/audit/STAGE1C-OS-ISOLATION-DESIGN-2026-12-15.md)
+- [Feasibility Evidence](docs/audit/STAGE1C-FEASIBILITY-EVIDENCE-2026-12-15.md)
+
+These are design/feasibility documents only. No live OpenClaw, Gateway, Windows tasks, ACLs, accounts, or production changes were made.
+
 ## What this repository contains
 
 - The allowlisted tool dispatcher: [`ops/run.mjs`](ops/run.mjs)
@@ -105,7 +117,12 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`SECURITY.md`](SECURITY.md)
 │     ├─ P1-STAGE1B-R3-REVIEW-RESPONSE-2026-12-15.md
 │     ├─ P1-STAGE1B-R4-REVIEW-RESPONSE-2026-12-15.md
 │     ├─ P1-F7-OS-READ-ONLY-FEASIBILITY-2026-12-15.md
-│     └─ P1-AUDIT-PROTECTION-ASSESSMENT-2026-12-15.md
+│     ├─ P1-AUDIT-PROTECTION-ASSESSMENT-2026-12-15.md
+│     ├─ STAGE1C-PROTECTED-EXECUTION-ARCHITECTURE-2026-12-15.md
+│     ├─ STAGE1C-PROTECTED-CONTROL-PLANE-DESIGN-2026-12-15.md
+│     ├─ STAGE1C-RUNTIME-ENFORCEMENT-DESIGN-2026-12-15.md
+│     ├─ STAGE1C-OS-ISOLATION-DESIGN-2026-12-15.md
+│     └─ STAGE1C-FEASIBILITY-EVIDENCE-2026-12-15.md
 └─ ops/
    ├─ run.mjs
    ├─ registry/

@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-15 — Stage 1C protected execution architecture (design & feasibility)
+
+- Added Stage 1C master architecture: Protected Control Plane, Runtime Enforcement, OS Isolation.
+- Added Protected Control Plane design (admin-owned service, ACLs, approvals, protected audit/anchors, admin-only update procedure).
+- Added Runtime Enforcement inventory/design based on read-only inspection of OpenClaw 2026.5.7 config/docs (coding profile, exec/elevated/sandbox defaults, hooks/plugins, cron/tasks, gateway `/tools/invoke` and Control UI) and bypass test plan.
+- Added OS Isolation design (low-privilege runner identity, ACLs, Job Object process-tree contract distinguishing `parentTerminationVerified` vs `processTreeTerminationVerified`, network restrictions).
+- Added read-only feasibility evidence. No live OpenClaw, Gateway, Windows tasks/services/accounts/ACLs, or production changes were made.
+- Status remains **NOT READY**; F1/F2/F7 OPEN; F4/F5/F6 PARTIAL; no activation.
+
 ## 2026-12-15 — Stage 1B R4 atomicity & runtime boundary proof
 
 - F5: added short-lived control lock serializing stale recovery and verified release of main audit lock; foreign/live-owner protections retained.
