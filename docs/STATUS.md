@@ -59,6 +59,7 @@ Each material update to this public repository is recorded in [`../CHANGELOG.md`
 
 ## Update log
 
+- **2026-12-15 — Stage 1C C1/C2 PoC execution plan (plan only):** added exact target paths, test accounts, ACLs, actions, tests, rollback and approval checklist for C1 Protected Control Plane and C2 OS-isolated Runner. No changes executed; C1/C2/C3 not approved; status remains **NOT READY**.
 - **2026-12-15 — Stage 1C design & feasibility (no implementation):** published Protected Execution Architecture, Protected Control Plane design, Runtime Enforcement inventory/design, OS Isolation design, and read-only feasibility evidence. No live OpenClaw/Gateway/Windows/ACL/account/production changes; status remains **NOT READY**; no activation.
 - **2026-12-15 — Stage 1B R4 atomicity & runtime boundary proof:** control-lock serialization, multi-process concurrency tests, stalled stdin timeout, 3-level process descendant tests, audit protection assessment. Private 31/31, public 28/28, real tools 4/4. Integration **NOT READY**; no activation.
 - **2026-12-15 — Stage 1B R3 reliability & resource hardening:** bounded streaming stdin; owner-token audit lock and safer stale recovery; taskkill failure injection; registry/audit junction tests; F7 feasibility assessment. Private 31/31, public 26/26, real tools 4/4. Integration **NOT READY**; no activation.

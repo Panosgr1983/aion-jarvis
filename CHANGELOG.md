@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-15 — Stage 1C C1/C2 PoC execution plan (plan only)
+
+- Added `STAGE1C-C1-C2-POC-EXECUTION-PLAN-2026-12-15.md` with:
+  - isolated VM-first target and explicit forbidden zones,
+  - exact C1/C2 test root paths, files, accounts, ACLs, DPAPI credential handling,
+  - broker/audit independent verification and interrupted-execution journal model,
+  - C2 runner identity, Job Object process-tree contract, filesystem/network tests,
+  - rollback and approval checklist.
+- No changes executed; C1/C2/C3 not approved; status remains **NOT READY**; no activation.
+
 ## 2026-12-15 — Stage 1C protected execution architecture (design & feasibility)
 
 - Added Stage 1C master architecture: Protected Control Plane, Runtime Enforcement, OS Isolation.
