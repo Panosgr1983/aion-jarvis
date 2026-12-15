@@ -1,0 +1,7 @@
+ops/state/
+ops/tests/p1-tool-registry/.tmp/
+ops/tests/p1-tool-registry/fixtures/spawned.marker
+node_modules/
+*.log
+.env
+.env.*

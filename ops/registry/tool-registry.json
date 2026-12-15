@@ -1,0 +1,118 @@
+{
+  "schemaVersion": "1.0.0",
+  "registryVersion": "2026-12-15",
+  "policy": {
+    "allowedPermissions": ["workspace.read"],
+    "allowedRisk": ["READ"],
+    "defaultTimeoutMs": 30000,
+    "maxOutputBytes": 1048576
+  },
+  "tools": [
+    {
+      "id": "aion.aion-search",
+      "version": "1.0.0",
+      "description": "Search the AION knowledge index in metadata and cached content (read-only).",
+      "category": "knowledge",
+      "risk": "READ",
+      "permissions": ["workspace.read"],
+      "requiresApproval": false,
+      "executable": "powershell.exe",
+      "cwd": "workspace",
+      "argv": ["-NoProfile", "-File", "ops/aion-search.ps1"],
+      "inputArgs": [
+        { "name": "query", "flag": "-Query", "type": "string" },
+        { "name": "limit", "flag": "-Limit", "type": "integer" }
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 30, "default": 30 }
+        },
+        "required": ["query"],
+        "additionalProperties": false
+      },
+      "timeoutMs": 30000,
+      "idempotent": true,
+      "audit": true,
+      "status": "candidate"
+    },
+    {
+      "id": "aion.verify",
+      "version": "1.0.0",
+      "description": "Verify project inventory consistency and security evidence gate (read-only).",
+      "category": "audit",
+      "risk": "READ",
+      "permissions": ["workspace.read"],
+      "requiresApproval": false,
+      "executable": "node",
+      "cwd": "workspace",
+      "argv": ["ops/verify.mjs"],
+      "inputArgs": [
+        { "name": "strict", "flag": "--strict", "type": "boolean" },
+        { "name": "slug", "flag": "--slug", "type": "string" }
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "strict": { "type": "boolean", "default": false },
+          "slug": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$" }
+        },
+        "additionalProperties": false
+      },
+      "timeoutMs": 120000,
+      "idempotent": true,
+      "audit": true,
+      "status": "candidate"
+    },
+    {
+      "id": "aion.tool-registry.find",
+      "version": "1.0.0",
+      "description": "Search the existing auto-generated tool index (discovery only; no execution).",
+      "category": "discovery",
+      "risk": "READ",
+      "permissions": ["workspace.read"],
+      "requiresApproval": false,
+      "executable": "node",
+      "cwd": "workspace",
+      "argv": ["ops/tool-registry.mjs", "find"],
+      "inputArgs": [
+        { "name": "term", "positional": true, "type": "string" }
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "term": { "type": "string", "minLength": 1, "maxLength": 100, "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._/@:-]{0,99}$" }
+        },
+        "required": ["term"],
+        "additionalProperties": false
+      },
+      "timeoutMs": 30000,
+      "idempotent": true,
+      "audit": true,
+      "status": "candidate"
+    },
+    {
+      "id": "aion.tools-index.check",
+      "version": "1.0.0",
+      "description": "Check whether tool documentation is indexed (read-only; --sync is not exposed).",
+      "category": "audit",
+      "risk": "READ",
+      "permissions": ["workspace.read"],
+      "requiresApproval": false,
+      "executable": "node",
+      "cwd": "workspace",
+      "argv": ["ops/tools-index.mjs", "--check"],
+      "inputArgs": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "timeoutMs": 30000,
+      "idempotent": true,
+      "audit": true,
+      "status": "candidate"
+    }
+  ]
+}

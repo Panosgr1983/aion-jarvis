@@ -1,0 +1,349 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(HERE, '../../..');
+const TMP_ROOT = path.join(HERE, '.tmp');
+const results = [];
+
+function log(...args) {
+  console.log(...args);
+}
+
+function test(name, fn) {
+  try {
+    fn();
+    results.push({ name, ok: true });
+    log(`PASS ${name}`);
+  } catch (error) {
+    results.push({ name, ok: false, error: error.message });
+    log(`FAIL ${name}: ${error.message}`);
+  }
+}
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message);
+}
+
+function copyFile(rel, fixture, targetRel = rel) {
+  const src = path.join(REPO_ROOT, rel);
+  const dst = path.join(fixture, targetRel);
+  fs.mkdirSync(path.dirname(dst), { recursive: true });
+  fs.copyFileSync(src, dst);
+  return dst;
+}
+
+function makeFixture(prefix, mutate = null) {
+  fs.mkdirSync(TMP_ROOT, { recursive: true });
+  const fixture = fs.mkdtempSync(path.join(TMP_ROOT, `${prefix}-`));
+  fs.mkdirSync(path.join(fixture, 'ops', 'registry'), { recursive: true });
+  fs.mkdirSync(path.join(fixture, 'ops', 'state'), { recursive: true });
+  for (const rel of [
+    'ops/run.mjs',
+    'ops/registry/tool-registry.json',
+    'ops/registry/tool-registry.sha256',
+    'ops/aion-search.ps1',
+    'ops/verify.mjs',
+    'ops/tool-registry.mjs',
+    'ops/tools-index.mjs',
+  ]) copyFile(rel, fixture);
+  fs.cpSync(path.join(REPO_ROOT, 'ops', 'lib'), path.join(fixture, 'ops', 'lib'), { recursive: true });
+  copyFile('ops/tests/p1-tool-registry/fixtures/marker.mjs', fixture);
+  if (mutate) mutate(fixture);
+  return fixture;
+}
+
+function registryPath(fixture) {
+  return path.join(fixture, 'ops', 'registry', 'tool-registry.json');
+}
+
+function readRegistry(fixture) {
+  return JSON.parse(fs.readFileSync(registryPath(fixture), 'utf8'));
+}
+
+function registryHashPath(fixture) {
+  return path.join(fixture, 'ops', 'registry', 'tool-registry.sha256');
+}
+
+function writeRegistry(fixture, registry) {
+  const raw = JSON.stringify(registry, null, 2);
+  fs.writeFileSync(registryPath(fixture), raw, 'utf8');
+  fs.writeFileSync(registryHashPath(fixture), crypto.createHash('sha256').update(raw, 'utf8').digest('hex'), 'ascii');
+}
+
+function updateRegistryHash(fixture) {
+  const raw = fs.readFileSync(registryPath(fixture), 'utf8');
+  fs.writeFileSync(registryHashPath(fixture), crypto.createHash('sha256').update(raw, 'utf8').digest('hex'), 'ascii');
+}
+
+function markerFixture(prefix, mode = 'write', mutateTool = null, timeoutMs = null) {
+  return makeFixture(prefix, (fixture) => {
+    const registry = readRegistry(fixture);
+    const tool = registry.tools.find((entry) => entry.id === 'aion.aion-search');
+    tool.executable = 'node';
+    tool.argv = ['ops/tests/p1-tool-registry/fixtures/marker.mjs', mode];
+    tool.inputArgs = [];
+    tool.inputSchema = { type: 'object', properties: {}, additionalProperties: false };
+    if (timeoutMs !== null) tool.timeoutMs = timeoutMs;
+    if (mutateTool) mutateTool(tool);
+    writeRegistry(fixture, registry);
+  });
+}
+
+function markerPath(fixture) {
+  return path.join(fixture, 'ops', 'tests', 'p1-tool-registry', 'fixtures', 'spawned.marker');
+}
+
+function runCase(fixture, args, timeout = 180000) {
+  let cliArgs = [...args];
+  let input;
+  if (cliArgs.length === 3 && cliArgs[1] === '--input') {
+    input = cliArgs[2];
+    cliArgs = [cliArgs[0], '--stdin'];
+  }
+  const result = spawnSync(process.execPath, [path.join(fixture, 'ops', 'run.mjs'), ...cliArgs], {
+    cwd: fixture,
+    encoding: 'utf8',
+    windowsHide: true,
+    timeout,
+    input,
+  });
+  let json = null;
+  if (result.stdout) {
+    const lines = result.stdout.trim().split(/\r?\n/);
+    try { json = JSON.parse(lines[lines.length - 1]); } catch {}
+  }
+  return {
+    status: result.status,
+    signal: result.signal,
+    stdout: result.stdout,
+    stderr: result.stderr,
+    json,
+    error: result.error?.message,
+  };
+}
+
+function auditEntries(fixture) {
+  const file = path.join(fixture, 'ops', 'state', 'tool-audit.jsonl');
+  if (!fs.existsSync(file)) return [];
+  return fs.readFileSync(file, 'utf8').trim().split(/\r?\n/).filter(Boolean).map((line) => JSON.parse(line));
+}
+
+const positiveFixture = makeFixture('positive');
+const positiveCases = [
+  ['aion.aion-search', { query: 'AION', limit: 5 }],
+  ['aion.verify', {}],
+  ['aion.tool-registry.find', { term: 'boot' }],
+  ['aion.tools-index.check', {}],
+];
+for (const [id, input] of positiveCases) {
+  test(`positive ${id}`, () => {
+    const res = runCase(positiveFixture, [id, '--input', JSON.stringify(input)]);
+    assert(res.status === 0, `expected exit 0, got ${res.status}: ${res.stderr}`);
+    assert(res.json && res.json.ok === true, `expected ok envelope, got ${res.stdout}`);
+    assert(res.json.toolExitCode === 0, `expected toolExitCode 0, got ${res.json.toolExitCode}`);
+    assert(typeof res.json.stdout === 'string', 'expected stdout string');
+  });
+}
+
+test('positive verify strict gate returns TOOL_EXIT_NONZERO', () => {
+  const res = runCase(positiveFixture, ['aion.verify', '--input', '{"strict":true}']);
+  assert(res.status === 6, `expected exit 6, got ${res.status}`);
+  assert(res.json && res.json.error === 'TOOL_EXIT_NONZERO', `unexpected envelope ${res.stdout}`);
+  assert(res.json.toolExitCode === 1, `expected toolExitCode 1, got ${res.json.toolExitCode}`);
+});
+
+test('audit log written for positive calls', () => {
+  const entries = auditEntries(positiveFixture);
+  assert(entries.length >= 5, `expected >=5 audit entries, got ${entries.length}`);
+  for (const id of positiveCases.map(([id]) => id)) {
+    assert(entries.some((entry) => entry.toolId === id), `missing audit entry for ${id}`);
+  }
+  assert(entries.every((entry) => entry.ts && Number.isInteger(entry.exitCode)), 'audit record incomplete');
+});
+
+test('unknown tool ID rejected before spawn', () => {
+  const fixture = makeFixture('unknown');
+  const res = runCase(fixture, ['aion.nope', '--input', '{}']);
+  assert(res.status === 2, `expected exit 2, got ${res.status}`);
+  assert(res.json && res.json.error === 'TOOL_NOT_FOUND', `unexpected envelope ${res.stdout}`);
+  const entries = auditEntries(fixture);
+  assert(entries.some((entry) => entry.error === 'TOOL_NOT_FOUND'), 'missing audit failure entry');
+});
+
+test('malformed JSON rejected', () => {
+  const fixture = makeFixture('badjson');
+  const res = runCase(fixture, ['aion.aion-search', '--input', '{bad']);
+  assert(res.status === 2, `expected exit 2, got ${res.status}`);
+  assert(res.json && res.json.error === 'INVALID_ARGS', `unexpected envelope ${res.stdout}`);
+});
+
+test('unknown CLI argument rejected', () => {
+  const fixture = markerFixture('badarg');
+  const res = runCase(fixture, ['aion.aion-search', '--input', '{}', '--script', 'evil.mjs']);
+  assert(res.status === 2, `expected exit 2, got ${res.status}`);
+  assert(!fs.existsSync(markerPath(fixture)), 'marker was created despite rejected CLI args');
+});
+
+test('path traversal field rejected', () => {
+  const fixture = makeFixture('pathfield');
+  const res = runCase(fixture, ['aion.aion-search', '--input', JSON.stringify({ query: 'x', path: '../../etc/passwd' })]);
+  assert(res.status === 2, `expected exit 2, got ${res.status}`);
+  assert(res.json && res.json.error === 'INVALID_ARGS', `unexpected envelope ${res.stdout}`);
+});
+
+test('missing required input field rejected', () => {
+  const fixture = makeFixture('missingreq');
+  const res = runCase(fixture, ['aion.aion-search', '--input', '{"limit":5}']);
+  assert(res.status === 2, `expected exit 2, got ${res.status}`);
+  assert(res.json && res.json.error === 'INVALID_ARGS', `unexpected envelope ${res.stdout}`);
+});
+
+test('shell metacharacters are not executed', () => {
+  const fixture = makeFixture('shell');
+  const query = 'AION; New-Item -Path ops/tests/p1-tool-registry/fixtures/injected.txt -ItemType File';
+  const res = runCase(fixture, ['aion.aion-search', '--input', JSON.stringify({ query, limit: 5 })]);
+  assert(res.status === 0 || res.status === 6, `unexpected exit ${res.status}`);
+  assert(!fs.existsSync(path.join(fixture, 'ops', 'tests', 'p1-tool-registry', 'fixtures', 'injected.txt')), 'shell injection created a file');
+});
+
+test('permission denial rejects before spawn', () => {
+  const fixture = markerFixture('permission', 'write', (tool) => { tool.permissions = ['workspace.write']; });
+  const res = runCase(fixture, ['aion.aion-search', '--input', '{}']);
+  assert(res.status === 3, `expected exit 3, got ${res.status}: ${res.stdout}`);
+  assert(res.json && res.json.error === 'PERMISSION_DENIED', `unexpected envelope ${res.stdout}`);
+  assert(!fs.existsSync(markerPath(fixture)), 'tool spawned despite permission denial');
+});
+
+test('timeout kills tool and audits TIMEOUT', () => {
+  const fixture = markerFixture('timeout', 'sleep', null, 300);
+  const res = runCase(fixture, ['aion.aion-search', '--input', '{}'], 30000);
+  assert(res.status === 5, `expected exit 5, got ${res.status}: ${res.stderr}`);
+  assert(res.json && res.json.error === 'TIMEOUT', `unexpected envelope ${res.stdout}`);
+  assert(fs.existsSync(markerPath(fixture)), 'marker missing; tool may not have started');
+  const entries = auditEntries(fixture);
+  assert(entries.some((entry) => entry.error === 'TIMEOUT'), 'missing TIMEOUT audit entry');
+});
+
+test('audit log failure rejects before spawn', () => {
+  const fixture = markerFixture('auditfail');
+  const auditPath = path.join(fixture, 'ops', 'state', 'tool-audit.jsonl');
+  fs.mkdirSync(auditPath, { recursive: true });
+  const res = runCase(fixture, ['aion.aion-search', '--input', '{}']);
+  assert(res.status === 8, `expected exit 8, got ${res.status}: ${res.stdout}`);
+  assert(res.json && res.json.error === 'AUDIT_UNAVAILABLE', `unexpected envelope ${res.stdout}`);
+  assert(!fs.existsSync(markerPath(fixture)), 'tool spawned despite audit failure');
+});
+
+test('missing registry rejected', () => {
+  const fixture = markerFixture('missingreg');
+  fs.rmSync(registryPath(fixture), { force: true });
+  const res = runCase(fixture, ['aion.aion-search', '--input', '{}']);
+  assert(res.status === 8, `expected exit 8, got ${res.status}`);
+  assert(res.json && res.json.error === 'REGISTRY_UNAVAILABLE', `unexpected envelope ${res.stdout}`);
+  assert(!fs.existsSync(markerPath(fixture)), 'tool spawned despite missing registry');
+});
+
+test('malformed registry rejected', () => {
+  const fixture = markerFixture('badreg');
+  fs.writeFileSync(registryPath(fixture), '{ not json', 'utf8');
+  updateRegistryHash(fixture);
+  const res = runCase(fixture, ['aion.aion-search', '--input', '{}']);
+  assert(res.status === 8, `expected exit 8, got ${res.status}`);
+  assert(res.json && res.json.error === 'REGISTRY_INVALID', `unexpected envelope ${res.stdout}`);
+  assert(!fs.existsSync(markerPath(fixture)), 'tool spawned despite malformed registry');
+});
+
+test('missing schema rejected', () => {
+  const fixture = markerFixture('missingschema', 'write', (tool) => { delete tool.inputSchema; });
+  const res = runCase(fixture, ['aion.aion-search', '--input', '{}']);
+  assert(res.status === 8, `expected exit 8, got ${res.status}`);
+  assert(res.json && res.json.error === 'REGISTRY_INVALID', `unexpected envelope ${res.stdout}`);
+  assert(!fs.existsSync(markerPath(fixture)), 'tool spawned despite missing schema');
+});
+
+test('auto-index entry cannot bypass explicit registry', () => {
+  const fixture = makeFixture('autobypass');
+  const autoIndex = path.join(fixture, 'ops', 'state', 'tool-registry.json');
+  fs.writeFileSync(autoIndex, JSON.stringify({ tools: [{ rel: 'ops/evil.mjs', name: 'evil.mjs', safety: { risk: 'read-only' } }] }), 'utf8');
+  const res = runCase(fixture, ['aion.evil', '--input', '{}']);
+  assert(res.status === 2, `expected exit 2, got ${res.status}`);
+  assert(res.json && res.json.error === 'TOOL_NOT_FOUND', `unexpected envelope ${res.stdout}`);
+});
+
+test('extra registry ID rejected', () => {
+  const fixture = markerFixture('extrareg');
+  const registry = readRegistry(fixture);
+  registry.tools.push({ ...registry.tools[0], id: 'aion.fake' });
+  writeRegistry(fixture, registry);
+  const res = runCase(fixture, ['aion.aion-search', '--input', '{}']);
+  assert(res.status === 8, `expected exit 8, got ${res.status}`);
+  assert(res.json && res.json.error === 'REGISTRY_INVALID', `unexpected envelope ${res.stdout}`);
+  assert(!fs.existsSync(markerPath(fixture)), 'tool spawned despite extra registry ID');
+});
+
+test('registry tamper without hash update rejected', () => {
+  const fixture = markerFixture('regtamper');
+  fs.appendFileSync(registryPath(fixture), ' ', 'utf8');
+  const res = runCase(fixture, ['aion.aion-search', '--input', '{}']);
+  assert(res.status === 8, `expected exit 8, got ${res.status}`);
+  assert(res.json && res.json.error === 'REGISTRY_INTEGRITY_FAILED', `unexpected envelope ${res.stdout}`);
+  assert(!fs.existsSync(markerPath(fixture)), 'tool spawned despite registry tamper');
+});
+
+test('missing registry hash rejected', () => {
+  const fixture = markerFixture('nohash');
+  fs.rmSync(registryHashPath(fixture), { force: true });
+  const res = runCase(fixture, ['aion.aion-search', '--input', '{}']);
+  assert(res.status === 8, `expected exit 8, got ${res.status}`);
+  assert(res.json && res.json.error === 'REGISTRY_INTEGRITY_FAILED', `unexpected envelope ${res.stdout}`);
+  assert(!fs.existsSync(markerPath(fixture)), 'tool spawned despite missing registry hash');
+});
+
+test('JSON is accepted via stdin', () => {
+  const fixture = makeFixture('stdin');
+  const result = spawnSync(process.execPath, [path.join(fixture, 'ops', 'run.mjs'), 'aion.aion-search', '--stdin'], {
+    cwd: fixture,
+    encoding: 'utf8',
+    windowsHide: true,
+    timeout: 180000,
+    input: JSON.stringify({ query: 'AION', limit: 1 }),
+  });
+  let json = null;
+  try { json = JSON.parse(result.stdout.trim().split(/\r?\n/).pop()); } catch {}
+  assert(result.status === 0, `expected exit 0, got ${result.status}: ${result.stderr}`);
+  assert(json && json.ok === true, `unexpected envelope ${result.stdout}`);
+});
+
+test('output size limit triggers OUTPUT_TOO_LARGE', () => {
+  const fixture = markerFixture('largeout', 'large', null, 10000);
+  const res = runCase(fixture, ['aion.aion-search', '--input', '{}'], 30000);
+  assert(res.status === 7, `expected exit 7, got ${res.status}: ${res.stdout}`);
+  assert(res.json && res.json.error === 'OUTPUT_TOO_LARGE', `unexpected envelope ${res.stdout}`);
+  assert(fs.existsSync(markerPath(fixture)), 'marker missing; tool may not have started');
+});
+
+test('audit tamper is detected before spawn', () => {
+  const fixture = markerFixture('audittamper');
+  const first = runCase(fixture, ['aion.aion-search', '--input', '{}']);
+  assert(first.status === 0, `setup call failed: ${first.status}`);
+  fs.rmSync(markerPath(fixture), { force: true });
+  const auditPath = path.join(fixture, 'ops', 'state', 'tool-audit.jsonl');
+  const text = fs.readFileSync(auditPath, 'utf8');
+  const tampered = text.replace('"exitCode":0', '"exitCode":99');
+  fs.writeFileSync(auditPath, tampered, 'utf8');
+  const res = runCase(fixture, ['aion.aion-search', '--input', '{}']);
+  assert(res.status === 8, `expected exit 8, got ${res.status}: ${res.stdout}`);
+  assert(res.json && res.json.error === 'AUDIT_INTEGRITY_FAILED', `unexpected envelope ${res.stdout}`);
+  assert(!fs.existsSync(markerPath(fixture)), 'tool spawned despite audit tamper');
+});
+
+const failed = results.filter((result) => !result.ok);
+log(`\nSUMMARY total=${results.length} passed=${results.length - failed.length} failed=${failed.length}`);
+if (failed.length) {
+  for (const failure of failed) log(`- ${failure.name}: ${failure.error}`);
+  process.exitCode = 1;
+}
