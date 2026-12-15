@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-15 — Stage 1C C1/C2 PoC plan revision R1 (documentation only)
+
+- Added `STAGE1C-C1-C2-POC-EXECUTION-PLAN-R1-2026-12-15.md` with four required corrections:
+  - A: VM-only baseline, no access/read/compare of live OpenClaw or production data.
+  - B: `LOCALLY_PROTECTED_CHECKPOINT` classification with explicit ACLs, limits, and four distinct integrity concepts.
+  - C: dedicated `AIONPoC-Broker` identity, explicit named-pipe SID allow/deny list, authn vs authz, strict IPC schema/limits/timeouts/rate limits, failure audit.
+  - D: mandatory `EVIDENCE_EXPORT_AND_VERIFICATION` to `C:\AION-PoC-Evidence\<runId>\` with SHA-256 manifest, host copy, independent verification, and rollback result outside PoC root.
+- Added `STAGE1C-C1-C2-POC-REVISION-REPORT-2026-12-15.md` with findings table and consistency checks.
+- Updated README/STATUS/CHANGELOG for the revision.
+- No changes to dispatcher, registry, tests, OpenClaw, Gateway, Windows tasks/services/accounts/ACLs, or production.
+- C1/C2/C3 remain NOT APPROVED; integration/activation NOT APPROVED.
+
 ## 2026-12-15 — Stage 1C C1/C2 PoC execution plan (plan only)
 
 - Added `STAGE1C-C1-C2-POC-EXECUTION-PLAN-2026-12-15.md` with:
