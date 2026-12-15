@@ -1,16 +1,52 @@
 # Test Results
 
-Recorded on **2026-12-15** from the isolated development worktree. These results describe the dispatcher when invoked directly in that environment; they do **not** prove that the live Jarvis runtime is forced to use it (see F2 in [`STATUS.md`](STATUS.md)).
+Recorded on **2026-12-15** from the isolated development worktree, including the response to independent review of commit `617e2f4`. These results describe the dispatcher when invoked directly in that environment; they do **not** prove that the live Jarvis runtime is forced to use it (F2) or that tools are OS-level read-only (F7).
 
-## Regression and security suite
+## Public self-contained security suite
 
-Command:
+Command (requires only files in this repository):
+
+```powershell
+node ops/tests/p1-tool-registry/test-dispatcher-public.mjs
+```
+
+Recorded result:
+
+```text
+PASS stdin marker tool executes successfully
+PASS unknown tool ID rejected before spawn
+PASS malformed JSON rejected
+PASS unknown CLI argument rejected
+PASS unknown input field rejected
+PASS permission denial rejects before spawn
+PASS timeout kills process tree and verifies termination
+PASS audit failure rejects before spawn
+PASS missing registry rejected
+PASS malformed registry rejected even with updated hash
+PASS missing schema rejected
+PASS auto-index entry cannot bypass explicit registry
+PASS extra registry ID rejected
+PASS registry tamper without hash update rejected
+PASS missing registry hash rejected
+PASS output limit triggers OUTPUT_TOO_LARGE and verifies termination
+PASS oversized stdin rejected
+PASS audit tamper detected before spawn
+PASS concurrent calls serialize and keep a valid audit chain
+
+SUMMARY total=19 passed=19 failed=0
+```
+
+The public suite builds temporary fixtures containing the dispatcher, a marker tool, and a minimal registry. It does not require the private scripts or `ops/lib`.
+
+## Private/workspace integration suite
+
+Command (requires private host scripts and `ops/lib`):
 
 ```powershell
 node ops/tests/p1-tool-registry/test-dispatcher.mjs
 ```
 
-Recorded output:
+Recorded result:
 
 ```text
 PASS positive aion.aion-search
@@ -37,26 +73,17 @@ PASS registry tamper without hash update rejected
 PASS missing registry hash rejected
 PASS JSON is accepted via stdin
 PASS output size limit triggers OUTPUT_TOO_LARGE
+PASS oversized stdin input is rejected
 PASS audit tamper is detected before spawn
 
-SUMMARY total=25 passed=25 failed=0
+SUMMARY total=26 passed=26 failed=0
 ```
 
-### What the suite covers
-
-- Positive execution for all four approved IDs.
-- Strict-gate failure propagation (`TOOL_EXIT_NONZERO`, exit 6 / tool exit 1) without dispatcher crash.
-- Audit records for successful and failed calls.
-- Rejection before spawn for unknown IDs, malformed JSON, extra CLI arguments, forbidden fields, missing required fields, permission violations, audit failures, missing/malformed registry, missing schema, registry/hash mismatch, extra registry IDs, and tampered audit state.
-- Shell metacharacter and path traversal attempts.
-- Timeout kill with marker confirming the child started, then audit of `TIMEOUT`.
-- Output cap with explicit `OUTPUT_TOO_LARGE`.
-- Inability of an auto-index entry to add a tool.
-- Stdin JSON transport.
+The test harness no longer silently rewrites `--input` calls: positive/invalid-input cases call `runStdinCase()` with `--stdin` explicitly.
 
 ## Real dispatcher executions
 
-Executed the real candidate scripts through the isolated dispatcher using stdin JSON (no shell quoting):
+Executed the real candidate scripts through the updated isolated dispatcher using stdin JSON (no shell quoting):
 
 | Tool | Dispatcher exit | `ok` | `toolExitCode` |
 |---|---:|---|---:|
@@ -65,11 +92,13 @@ Executed the real candidate scripts through the isolated dispatcher using stdin 
 | `aion.tool-registry.find` | 0 | true | 0 |
 | `aion.tools-index.check` | 0 | true | 0 |
 
-Read-only snapshot around execution: **2,631 files → 0 changed**.
+Prior Stage 1 read-only snapshot around execution: **2,631 files → 0 changed**.
 
-## Test suite prerequisites and limitations
+## Limitations and pending evidence
 
-- The suite is published as used in the private workspace. It builds fixtures by copying `ops/aion-search.ps1`, `ops/verify.mjs`, `ops/tool-registry.mjs`, `ops/tools-index.mjs`, and `ops/lib` from the surrounding workspace. Those private underlying scripts are not included here.
+- The private suite requires `ops/aion-search.ps1`, `ops/verify.mjs`, `ops/tool-registry.mjs`, `ops/tools-index.mjs`, and `ops/lib`, which are not included in this repository; use the public self-contained suite for independent reproduction.
 - The dispatcher is Windows-oriented (PowerShell executable mapping and `taskkill` process-tree termination).
-- No full OS-level filesystem/network trace was performed; the 2,631-file snapshot covers selected read-only roots.
-- F1/F2 enforcement tests were **not added**, because the admin-owned control path and runtime policy are not implemented. Full details are in [`audit/P1-STAGE1B-CONTROL-PLANE-GAP-REPORT-2026-12-15.md`](audit/P1-STAGE1B-CONTROL-PLANE-GAP-REPORT-2026-12-15.md).
+- **F4 remains PARTIAL:** normal termination is verified via PID/process-tree checks, but `taskkill` failure injection (missing binary/access denied) has not been tested.
+- **F5 remains PARTIAL:** locking and concurrent calls are tested, but the audit sink is not tamper-proof/independent.
+- **F6 remains PARTIAL:** bounded output/input and extra symlink checks are implemented, but dedicated symlink/reparse fixtures and full audit-parent validation remain pending.
+- **F1/F2/F7:** no admin-owned control path, runtime bypass prevention, or OS-level read-only enforcement is claimed. See [`audit/P1-INDEPENDENT-REVIEW-RESPONSE-2026-12-15.md`](audit/P1-INDEPENDENT-REVIEW-RESPONSE-2026-12-15.md).

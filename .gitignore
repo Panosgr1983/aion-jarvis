@@ -1,6 +1,9 @@
 ops/state/
 ops/tests/p1-tool-registry/.tmp/
+ops/tests/p1-tool-registry/.tmp-public/
 ops/tests/p1-tool-registry/fixtures/spawned.marker
+ops/tests/p1-tool-registry/fixtures/spawned.pid
+ops/tests/p1-tool-registry/fixtures/spawned.child.pid
 node_modules/
 *.log
 .env

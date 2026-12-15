@@ -25,7 +25,10 @@ const REGISTRY_PATH = path.join(OPS_DIR, 'registry', 'tool-registry.json');
 const REGISTRY_HASH_PATH = path.join(OPS_DIR, 'registry', 'tool-registry.sha256');
 const AUDIT_PATH = path.join(OPS_DIR, 'state', 'tool-audit.jsonl');
 const AUDIT_HEAD_PATH = path.join(OPS_DIR, 'state', 'tool-audit.head.json');
+const AUDIT_LOCK_PATH = path.join(OPS_DIR, 'state', 'tool-audit.lock');
 const AUDIT_GENESIS = 'GENESIS';
+const AUDIT_LOCK_TIMEOUT_MS = 10000;
+const AUDIT_LOCK_STALE_MS = 10 * 60 * 1000;
 
 const APPROVED_IDS = new Set([
   'aion.aion-search',
@@ -57,6 +60,7 @@ const EXIT = {
 };
 
 const MAX_OUTPUT_BYTES = 1024 * 1024;
+const MAX_INPUT_BYTES = 64 * 1024;
 const SENSITIVE_KEY = /(token|secret|password|passwd|api[_-]?key|authorization|credential)/i;
 const SECRET_PATTERNS = [
   /sk-[A-Za-z0-9_-]{8,}/g,
@@ -108,6 +112,80 @@ function sanitizedEnv() {
 }
 
 let auditChain = { count: 0, lastHash: AUDIT_GENESIS };
+let lockHeld = false;
+
+function sleepSync(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function processAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error?.code === 'EPERM';
+  }
+}
+
+function validStateDir() {
+  const dir = path.dirname(AUDIT_PATH);
+  try {
+    const st = fs.lstatSync(dir);
+    return st.isDirectory() && !st.isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+function acquireAuditLock() {
+  const stateDir = path.dirname(AUDIT_PATH);
+  try {
+    if (!fs.existsSync(stateDir)) {
+      fs.mkdirSync(stateDir, { recursive: true });
+    } else if (!validStateDir()) {
+      return { ok: false, error: 'AUDIT_UNAVAILABLE' };
+    }
+  } catch {
+    return { ok: false, error: 'AUDIT_UNAVAILABLE' };
+  }
+  const startedAt = Date.now();
+  while (true) {
+    try {
+      const fd = fs.openSync(AUDIT_LOCK_PATH, 'wx');
+      try {
+        fs.writeFileSync(fd, JSON.stringify({ pid: process.pid, ts: Date.now() }), 'utf8');
+      } finally {
+        fs.closeSync(fd);
+      }
+      lockHeld = true;
+      return { ok: true };
+    } catch (error) {
+      if (error?.code !== 'EEXIST') return { ok: false, error: 'AUDIT_LOCK_FAILED' };
+      try {
+        const info = JSON.parse(fs.readFileSync(AUDIT_LOCK_PATH, 'utf8'));
+        const age = Date.now() - Number(info.ts || 0);
+        const ownerDead = !processAlive(Number(info.pid));
+        if (ownerDead || age > AUDIT_LOCK_STALE_MS) {
+          fs.rmSync(AUDIT_LOCK_PATH, { force: true });
+          continue;
+        }
+      } catch {
+        // A concurrent writer may be between create and write; retry until timeout.
+      }
+      if (Date.now() - startedAt >= AUDIT_LOCK_TIMEOUT_MS) {
+        return { ok: false, error: 'AUDIT_LOCK_TIMEOUT' };
+      }
+      sleepSync(50);
+    }
+  }
+}
+
+function releaseAuditLock() {
+  if (!lockHeld) return;
+  lockHeld = false;
+  try { fs.rmSync(AUDIT_LOCK_PATH, { force: true }); } catch {}
+}
 
 function auditRecordHash(record) {
   const base = {
@@ -126,9 +204,11 @@ function auditRecordHash(record) {
 }
 
 function verifyAuditChain() {
+  if (!validStateDir()) return { ok: false, error: 'AUDIT_UNAVAILABLE' };
   let lines = [];
   if (fs.existsSync(AUDIT_PATH)) {
-    const st = fs.lstatSync(AUDIT_PATH);
+    let st;
+    try { st = fs.lstatSync(AUDIT_PATH); } catch { return { ok: false, error: 'AUDIT_UNAVAILABLE' }; }
     if (st.isSymbolicLink()) return { ok: false, error: 'AUDIT_INTEGRITY_FAILED' };
     if (!st.isFile()) return { ok: false, error: 'AUDIT_UNAVAILABLE' };
     lines = fs.readFileSync(AUDIT_PATH, 'utf8').split(/\r?\n/).filter(Boolean);
@@ -145,7 +225,8 @@ function verifyAuditChain() {
   }
   let head = null;
   if (fs.existsSync(AUDIT_HEAD_PATH)) {
-    const st = fs.lstatSync(AUDIT_HEAD_PATH);
+    let st;
+    try { st = fs.lstatSync(AUDIT_HEAD_PATH); } catch { return { ok: false, error: 'AUDIT_INTEGRITY_FAILED' }; }
     if (st.isSymbolicLink() || !st.isFile()) return { ok: false, error: 'AUDIT_INTEGRITY_FAILED' };
     try { head = JSON.parse(fs.readFileSync(AUDIT_HEAD_PATH, 'utf8')); } catch { return { ok: false, error: 'AUDIT_INTEGRITY_FAILED' }; }
   }
@@ -161,7 +242,7 @@ function verifyAuditChain() {
 
 function ensureAudit() {
   try {
-    fs.mkdirSync(path.dirname(AUDIT_PATH), { recursive: true });
+    if (!validStateDir()) return { ok: false, error: 'AUDIT_UNAVAILABLE' };
     const checked = verifyAuditChain();
     if (!checked.ok) return checked;
     if (!fs.existsSync(AUDIT_PATH)) {
@@ -207,6 +288,7 @@ function writeAudit(record) {
 }
 
 function finish(payload, exitCode) {
+  releaseAuditLock();
   process.stdout.write(`${JSON.stringify(payload)}\n`);
   process.exit(exitCode);
 }
@@ -239,7 +321,11 @@ function parseCli(argv) {
   }
   let raw;
   try {
-    raw = fs.readFileSync(0, 'utf8');
+    const buffer = fs.readFileSync(0);
+    if (buffer.length > MAX_INPUT_BYTES) {
+      return { toolId, input: null, error: `Input exceeds ${MAX_INPUT_BYTES} bytes.` };
+    }
+    raw = buffer.toString('utf8');
   } catch (error) {
     return { toolId, input: null, error: `Could not read stdin: ${error.message}` };
   }
@@ -305,12 +391,16 @@ function validInputArgs(inputArgs) {
 function loadRegistry() {
   let raw;
   try {
+    const st = fs.lstatSync(REGISTRY_PATH);
+    if (st.isSymbolicLink() || !st.isFile()) return { error: 'REGISTRY_INVALID' };
     raw = fs.readFileSync(REGISTRY_PATH, 'utf8');
   } catch {
     return { error: 'REGISTRY_UNAVAILABLE' };
   }
   let expectedHash;
   try {
+    const st = fs.lstatSync(REGISTRY_HASH_PATH);
+    if (st.isSymbolicLink() || !st.isFile()) return { error: 'REGISTRY_INTEGRITY_FAILED' };
     expectedHash = fs.readFileSync(REGISTRY_HASH_PATH, 'utf8').trim().toLowerCase();
   } catch {
     return { error: 'REGISTRY_INTEGRITY_FAILED' };
@@ -318,11 +408,6 @@ function loadRegistry() {
   const actualHash = crypto.createHash('sha256').update(raw, 'utf8').digest('hex');
   if (!/^[a-f0-9]{64}$/.test(expectedHash) || actualHash !== expectedHash) {
     return { error: 'REGISTRY_INTEGRITY_FAILED' };
-  }
-  try {
-    if (fs.lstatSync(REGISTRY_PATH).isSymbolicLink()) return { error: 'REGISTRY_INVALID' };
-  } catch {
-    return { error: 'REGISTRY_UNAVAILABLE' };
   }
   let registry;
   try {
@@ -432,17 +517,24 @@ function buildArgv(tool, input) {
   return argv;
 }
 
-function killTree(pid) {
-  if (!pid) return;
+function terminateTree(pid) {
+  if (!pid) return { attempted: false, ok: false, status: null, error: 'NO_PID' };
+  let result;
   try {
-    spawnSync('taskkill.exe', ['/PID', String(pid), '/T', '/F'], {
+    result = spawnSync('taskkill.exe', ['/PID', String(pid), '/T', '/F'], {
       windowsHide: true,
       stdio: 'ignore',
       timeout: 10000,
     });
-  } catch {
-    // best effort
+  } catch (error) {
+    return { attempted: true, ok: false, status: null, error: error?.message || String(error) };
   }
+  if (result.error) {
+    return { attempted: true, ok: false, status: result.status ?? null, error: result.error.message };
+  }
+  const status = typeof result.status === 'number' ? result.status : null;
+  const ok = status === 0 || status === 128;
+  return { attempted: true, ok, status, error: ok ? null : `taskkill exited ${status}` };
 }
 
 function runTool(tool, input) {
@@ -451,9 +543,13 @@ function runTool(tool, input) {
     const argv = buildArgv(tool, input);
     let stdout = '';
     let stderr = '';
+    let stdoutBytes = 0;
+    let stderrBytes = 0;
     let settled = false;
     let timedOut = false;
     let outputTooLarge = false;
+    let termination = null;
+    let killAttempted = false;
     let child;
     let timer = null;
     let graceTimer = null;
@@ -463,6 +559,52 @@ function runTool(tool, input) {
       if (timer) clearTimeout(timer);
       if (graceTimer) clearTimeout(graceTimer);
       resolve(result);
+    };
+    const verifyTermination = () => {
+      if (!termination) return;
+      termination.parentAlive = processAlive(child?.pid);
+      termination.verified = Boolean(termination.ok && termination.parentAlive === false);
+    };
+    const requestTermination = () => {
+      if (killAttempted) return;
+      killAttempted = true;
+      termination = terminateTree(child?.pid);
+    };
+    const startGrace = () => {
+      if (graceTimer) return;
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      graceTimer = setTimeout(() => {
+        verifyTermination();
+        finishRun({
+          code: null,
+          signal: outputTooLarge ? 'OUTPUT_TOO_LARGE' : 'TIMEOUT',
+          stdout,
+          stderr,
+          timedOut,
+          outputTooLarge,
+          termination,
+        });
+      }, 2000);
+    };
+    const onData = (streamName, chunk) => {
+      if (settled || outputTooLarge) return;
+      const size = chunk.length;
+      if (stdoutBytes + stderrBytes + size > MAX_OUTPUT_BYTES) {
+        outputTooLarge = true;
+        requestTermination();
+        startGrace();
+        return;
+      }
+      if (streamName === 'stdout') {
+        stdout += chunk.toString('utf8');
+        stdoutBytes += size;
+      } else {
+        stderr += chunk.toString('utf8');
+        stderrBytes += size;
+      }
     };
 
     try {
@@ -481,31 +623,18 @@ function runTool(tool, input) {
     timer = setTimeout(() => {
       if (settled) return;
       timedOut = true;
-      killTree(child.pid);
-      graceTimer = setTimeout(() => {
-        finishRun({ code: null, signal: 'TIMEOUT', stdout, stderr, timedOut: true, outputTooLarge });
-      }, 2000);
+      requestTermination();
+      startGrace();
     }, tool.timeoutMs);
 
-    child.stdout.on('data', (chunk) => {
-      stdout += chunk.toString('utf8');
-      if (Buffer.byteLength(stdout, 'utf8') + Buffer.byteLength(stderr, 'utf8') > MAX_OUTPUT_BYTES) {
-        outputTooLarge = true;
-        killTree(child.pid);
-      }
-    });
-    child.stderr.on('data', (chunk) => {
-      stderr += chunk.toString('utf8');
-      if (Buffer.byteLength(stdout, 'utf8') + Buffer.byteLength(stderr, 'utf8') > MAX_OUTPUT_BYTES) {
-        outputTooLarge = true;
-        killTree(child.pid);
-      }
-    });
+    child.stdout.on('data', (chunk) => onData('stdout', chunk));
+    child.stderr.on('data', (chunk) => onData('stderr', chunk));
     child.on('error', (error) => {
       finishRun({ spawnError: error.message });
     });
     child.on('close', (code, signal) => {
-      finishRun({ code, signal, stdout, stderr, timedOut, outputTooLarge });
+      if (termination) verifyTermination();
+      finishRun({ code, signal, stdout, stderr, timedOut, outputTooLarge, termination });
     });
   });
 }
@@ -514,6 +643,11 @@ async function main() {
   const startedAt = Date.now();
   const parsed = parseCli(process.argv.slice(2));
   const toolId = parsed.toolId;
+
+  const lock = acquireAuditLock();
+  if (!lock.ok) {
+    finish({ ok: false, error: lock.error, message: 'Audit lock could not be acquired; execution rejected.' }, EXIT.REGISTRY_AUDIT);
+  }
 
   const auditReady = ensureAudit();
   if (!auditReady.ok) {
@@ -570,7 +704,7 @@ async function main() {
     if (!writeAudit(record)) {
       finish({ ok: false, toolId, error: 'AUDIT_UNAVAILABLE', message: 'Audit log could not be written; execution rejected.' }, EXIT.REGISTRY_AUDIT);
     }
-    finish({ ok: false, toolId, error: 'TIMEOUT', message: `Tool exceeded timeout (${tool.timeoutMs}ms).`, stdout: result.stdout, stderr: result.stderr, durationMs }, EXIT.TIMEOUT);
+    finish({ ok: false, toolId, error: 'TIMEOUT', message: `Tool exceeded timeout (${tool.timeoutMs}ms).`, stdout: result.stdout, stderr: result.stderr, durationMs, terminationVerified: result.termination?.verified === true }, EXIT.TIMEOUT);
   }
 
   if (result.outputTooLarge) {
@@ -587,7 +721,7 @@ async function main() {
     if (!writeAudit(record)) {
       finish({ ok: false, toolId, error: 'AUDIT_UNAVAILABLE', message: 'Audit log could not be written; execution rejected.' }, EXIT.REGISTRY_AUDIT);
     }
-    finish({ ok: false, toolId, error: 'OUTPUT_TOO_LARGE', message: `Tool output exceeded ${MAX_OUTPUT_BYTES} bytes.`, durationMs }, EXIT.VALIDATION_FAILED);
+    finish({ ok: false, toolId, error: 'OUTPUT_TOO_LARGE', message: `Tool output exceeded ${MAX_OUTPUT_BYTES} bytes.`, durationMs, terminationVerified: result.termination?.verified === true }, EXIT.VALIDATION_FAILED);
   }
 
   const toolExitCode = typeof result.code === 'number' ? result.code : null;

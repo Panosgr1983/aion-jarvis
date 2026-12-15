@@ -1,11 +1,22 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 
 const mode = process.argv[2] || 'write';
-const marker = path.join('ops', 'tests', 'p1-tool-registry', 'fixtures', 'spawned.marker');
+const fixtureDir = path.join('ops', 'tests', 'p1-tool-registry', 'fixtures');
+const marker = path.join(fixtureDir, 'spawned.marker');
 fs.writeFileSync(marker, mode, 'utf8');
+fs.writeFileSync(path.join(fixtureDir, 'spawned.pid'), String(process.pid), 'utf8');
 if (mode === 'sleep') {
   await new Promise((resolve) => setTimeout(resolve, 10000));
+}
+if (mode === 'tree') {
+  const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], {
+    windowsHide: true,
+    stdio: 'ignore',
+  });
+  fs.writeFileSync(path.join(fixtureDir, 'spawned.child.pid'), String(child.pid), 'utf8');
+  await new Promise((resolve) => setTimeout(resolve, 60000));
 }
 if (mode === 'large') {
   console.log('x'.repeat(1100000));
