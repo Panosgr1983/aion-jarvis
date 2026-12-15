@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-15 — Stage 1C C1 isolated VM provisioning plan (plan only)
+
+- Added `STAGE1C-C1-ISOLATED-VM-PROVISIONING-PLAN-2026-12-15.md`:
+  - proposed isolated Windows 11 Pro VM specification and isolation requirements;
+  - required environment table: VM ID, hypervisor, `C1-BASELINE` snapshot, `runId`, evidence VHDX paths, host-side evidence destination — PENDING VM delivery;
+  - written scope/isolation declaration and `VM_READINESS_GATE` checks before C1 start;
+  - owner/admin actions for VM creation/delivery (developer makes no host changes).
+- Updated README/STATUS/CHANGELOG.
+- No VM created, no accounts/ACLs/host/OpenClaw/Jarvis/production changes; C1 execution NOT STARTED.
+- C2/C3 remain NOT APPROVED; integration/activation NOT APPROVED.
+
 ## 2026-12-15 — Stage 1C C1/C2 PoC plan revision R6 (documentation only)
 
 - Added `STAGE1C-C1-C2-POC-EXECUTION-PLAN-R6-2026-12-15.md`:

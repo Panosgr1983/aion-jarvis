@@ -27,6 +27,8 @@ The next phase is documented in:
 - [C1/C2 PoC Execution Plan R6](docs/audit/STAGE1C-C1-C2-POC-EXECUTION-PLAN-R6-2026-12-15.md) — current plan (documentation-only)
 - [C1/C2 PoC Revision Report R6](docs/audit/STAGE1C-C1-C2-POC-REVISION-REPORT-R6-2026-12-15.md)
 
+- [C1 Isolated VM Provisioning Plan](docs/audit/STAGE1C-C1-ISOLATED-VM-PROVISIONING-PLAN-2026-12-15.md) — plan only; C1 execution not started pending VM delivery and verification
+
 R6 clarification: successful `UnloadUserProfile(hToken, hProfile)` closes `hProfile`; no second `CloseHandle`; on `FALSE`, immediate `GetLastError` and record code without arbitrary handle manipulation; distinct `PROFILE_UNLOAD_SUCCEEDED`/`PROFILE_UNLOAD_FAILED`. R4 hypervisor attestation separation remains intact.
 
 These are design/feasibility/planning documents only. C1/C2/C3 are not approved and no execution has occurred. No live OpenClaw, Gateway, Windows tasks, ACLs, accounts, or production changes were made.
@@ -150,7 +152,8 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`SECURITY.md`](SECURITY.md)
 │     ├─ STAGE1C-C1-C2-POC-EXECUTION-PLAN-R5-2026-12-15.md
 │     ├─ STAGE1C-C1-C2-POC-REVISION-REPORT-R5-2026-12-15.md
 │     ├─ STAGE1C-C1-C2-POC-EXECUTION-PLAN-R6-2026-12-15.md
-│     └─ STAGE1C-C1-C2-POC-REVISION-REPORT-R6-2026-12-15.md
+│     ├─ STAGE1C-C1-C2-POC-REVISION-REPORT-R6-2026-12-15.md
+│     └─ STAGE1C-C1-ISOLATED-VM-PROVISIONING-PLAN-2026-12-15.md
 └─ ops/
    ├─ run.mjs
    ├─ registry/
