@@ -11,7 +11,15 @@ if (mode === 'sleep') {
   await new Promise((resolve) => setTimeout(resolve, 10000));
 }
 if (mode === 'tree') {
-  const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], {
+  const childScript = [
+    "const { spawn } = require('node:child_process');",
+    "const fs = require('node:fs');",
+    "const path = require('node:path');",
+    "const gc = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { windowsHide: true, stdio: 'ignore' });",
+    "fs.writeFileSync(path.join('ops', 'tests', 'p1-tool-registry', 'fixtures', 'spawned.grandchild.pid'), String(gc.pid), 'utf8');",
+    "setTimeout(() => {}, 60000);",
+  ].join(' ');
+  const child = spawn(process.execPath, ['-e', childScript], {
     windowsHide: true,
     stdio: 'ignore',
   });

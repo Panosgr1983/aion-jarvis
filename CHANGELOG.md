@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-15 — Stage 1B R4 atomicity & runtime boundary proof
+
+- F5: added short-lived control lock serializing stale recovery and verified release of main audit lock; foreign/live-owner protections retained.
+- Added adversarial public concurrency tests: 4 simultaneous calls, and 3 simultaneous callers recovering one dead-owner lock with valid audit chain.
+- F6/F3: switched stdin to async event-based bounded streaming with a 5-second stalled-input timeout; added stalled small-input test.
+- F4: marker tree now creates parent→child→grandchild; timeout test verifies all three are dead; fault-injection cleanup covers all three.
+- F6: added control-lock symlink check; directory junction tests retained.
+- Added `docs/audit/P1-AUDIT-PROTECTION-ASSESSMENT-2026-12-15.md`.
+- Private/workspace suite 31/31 PASS; public self-contained suite 28/28 PASS; real approved tools 4/4 exit 0.
+- Status remains **NOT READY**: F1/F2/F7 OPEN; F4/F5/F6 PARTIAL; no activation.
+
 ## 2026-12-15 — Stage 1B R3 reliability & resource hardening
 
 - F6: replaced full stdin read with bounded streaming read (16 KiB chunks, stop immediately above 64 KiB); added no-EOF streaming test.
@@ -8,23 +19,18 @@
 - F6: added registry and audit-state directory junction tests and symlink-component checks before registry/hash/audit use.
 - Added F7 OS-level read-only feasibility assessment (no OS/ACL/account changes).
 - Private/workspace suite 31/31 PASS; public self-contained suite 26/26 PASS; real approved tools 4/4 exit 0.
-- Status remains **NOT READY**: F1/F2/F7 OPEN; F4/F5/F6 PARTIAL; no activation.
+- Status remained **NOT READY**: F1/F2/F7 OPEN; F4/F5/F6 PARTIAL; no activation.
 
 ## 2026-12-15 — Independent review response (R2)
 
 - Accepted independent review findings for commit `617e2f4`: F1 OPEN, F2 OPEN, F4/F5/F6 PARTIAL, F7 NEW OPEN.
 - F4: added `taskkill` status/error checks, PID liveness verification, `terminationVerified`, single termination attempt, and parent/child process-tree test.
-- F5: added exclusive audit lock with stale-lock recovery and a public concurrency test; audit remains non-WORM/PARTIAL.
-- F6: bounded output buffering, stdin 64 KiB limit, earlier registry symlink check, hash-file and audit state/head symlink checks; dedicated symlink fixtures pending.
-- Test harness now uses explicit `--stdin` calls; private/workspace suite 26/26 PASS.
-- Added public self-contained security suite (`test-dispatcher-public.mjs`) with 19/19 PASS.
-- Re-ran the four approved tools through the updated dispatcher: 4/4 exit 0.
-- Documented F7 (no OS-level read-only enforcement) and updated status to **NOT READY**; no activation.
+- F5: added exclusive audit lock with stale-lock recovery and a public concurrency test.
+- F6: bounded output buffering, stdin 64 KiB limit, symlink checks; public self-contained test suite added.
+- Private suite 26/26 PASS; public suite 19/19 PASS; real tools 4/4 exit 0.
+- Documented F7 and updated status to **NOT READY**; no activation.
 
 ## 2026-12-15 — Initial public release
 
-- Published the isolated P1 allowlisted tool dispatcher (`ops/run.mjs`).
-- Published the explicit four-tool registry and SHA-256 integrity anchor.
-- Published the dispatcher test suite and fixture.
-- Published sanitized implementation, readiness, hardening, and Stage 1B gap reports.
-- Documented status: integration **NOT READY**; no live activation.
+- Published the isolated P1 allowlisted tool dispatcher, registry, SHA-256 anchor, tests, fixture, and sanitized audit reports.
+- Status: integration **NOT READY**; no live activation.

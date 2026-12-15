@@ -105,8 +105,16 @@ function childPidPath(fixture) {
   return path.join(fixture, 'ops', 'tests', 'p1-tool-registry', 'fixtures', 'spawned.child.pid');
 }
 
+function grandchildPidPath(fixture) {
+  return path.join(fixture, 'ops', 'tests', 'p1-tool-registry', 'fixtures', 'spawned.grandchild.pid');
+}
+
 function lockPath(fixture) {
   return path.join(fixture, 'ops', 'state', 'tool-audit.lock');
+}
+
+function ctlLockPath(fixture) {
+  return path.join(fixture, 'ops', 'state', 'tool-audit.lock.ctl');
 }
 
 function runCase(fixture, args, timeout = 180000, input = undefined) {
@@ -239,8 +247,8 @@ test('permission denial rejects before spawn', () => {
   assert(!fs.existsSync(markerPath(fixture)), 'tool spawned despite permission denial');
 });
 
-test('timeout kills tool process tree and audits TIMEOUT', () => {
-  const fixture = markerFixture('timeout', 'tree', null, 800);
+test('timeout kills tool process descendants and audits TIMEOUT', () => {
+  const fixture = markerFixture('timeout', 'tree', null, 1500);
   const res = runStdinCase(fixture, ['aion.aion-search'], '{}', 30000);
   assert(res.status === 5, `expected exit 5, got ${res.status}: ${res.stderr}`);
   assert(res.json && res.json.error === 'TIMEOUT', `unexpected envelope ${res.stdout}`);
@@ -248,8 +256,10 @@ test('timeout kills tool process tree and audits TIMEOUT', () => {
   assert(fs.existsSync(markerPath(fixture)), 'marker missing; tool may not have started');
   const parentPid = Number(fs.readFileSync(pidPath(fixture), 'utf8').trim());
   const childPid = Number(fs.readFileSync(childPidPath(fixture), 'utf8').trim());
+  const grandchildPid = Number(fs.readFileSync(grandchildPidPath(fixture), 'utf8').trim());
   assert(!isAlive(parentPid), `parent process ${parentPid} is still alive`);
   assert(!isAlive(childPid), `child process ${childPid} is still alive`);
+  assert(!isAlive(grandchildPid), `grandchild process ${grandchildPid} is still alive`);
   const entries = auditEntries(fixture);
   assert(entries.some((entry) => entry.error === 'TIMEOUT'), 'missing TIMEOUT audit entry');
 });
@@ -383,6 +393,7 @@ test('stale lock with dead owner is recovered', () => {
   const res = runStdinCase(fixture, ['aion.aion-search'], '{}');
   assert(res.status === 0, `expected exit 0, got ${res.status}: ${res.stdout}`);
   assert(!fs.existsSync(lockPath(fixture)), 'recovered stale lock was not removed');
+  assert(!fs.existsSync(ctlLockPath(fixture)), 'control lock was not released');
 });
 
 test('lock replaced by a foreign owner is not removed on release', () => {
@@ -392,10 +403,11 @@ test('lock replaced by a foreign owner is not removed on release', () => {
   assert(fs.existsSync(lockPath(fixture)), 'foreign lock was removed on release');
   const info = JSON.parse(fs.readFileSync(lockPath(fixture), 'utf8'));
   assert(info.token === 'foreign-token', 'foreign lock ownership changed');
+  assert(!fs.existsSync(ctlLockPath(fixture)), 'control lock was not released');
 });
 
 test('taskkill failure leaves termination unverified (fault injection)', () => {
-  const fixture = markerFixture('killfail', 'tree', null, 800);
+  const fixture = markerFixture('killfail', 'tree', null, 1500);
   const runner = path.join(fixture, 'ops', 'run.mjs');
   const original = fs.readFileSync(runner, 'utf8');
   const patched = original.replace("'taskkill.exe'", "'taskkill-failure-injection.exe'");
@@ -404,15 +416,14 @@ test('taskkill failure leaves termination unverified (fault injection)', () => {
   const res = runStdinCase(fixture, ['aion.aion-search'], '{}', 30000);
   assert(res.status === 5 && res.json?.error === 'TIMEOUT', `unexpected result ${res.stdout}`);
   assert(res.json.terminationVerified === false, 'termination should be unverified when taskkill fails');
-  const parentPid = Number(fs.readFileSync(pidPath(fixture), 'utf8').trim());
-  const childPid = Number(fs.readFileSync(childPidPath(fixture), 'utf8').trim());
-  if (isAlive(parentPid)) {
-    spawnSync('taskkill.exe', ['/PID', String(parentPid), '/T', '/F'], { windowsHide: true, stdio: 'ignore', timeout: 10000 });
+  const pids = [pidPath, childPidPath, grandchildPidPath]
+    .map((p) => Number(fs.readFileSync(p(fixture), 'utf8').trim()));
+  for (const pid of [...pids].reverse()) {
+    if (isAlive(pid)) {
+      spawnSync('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore', timeout: 10000 });
+    }
   }
-  if (isAlive(childPid)) {
-    spawnSync('taskkill.exe', ['/PID', String(childPid), '/T', '/F'], { windowsHide: true, stdio: 'ignore', timeout: 10000 });
-  }
-  assert(!isAlive(parentPid) && !isAlive(childPid), 'fault-injection cleanup failed');
+  for (const pid of pids) assert(!isAlive(pid), `fault-injection cleanup failed for PID ${pid}`);
 });
 
 test('registry directory junction is rejected', () => {

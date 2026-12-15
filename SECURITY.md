@@ -18,26 +18,24 @@ Include:
 ## Security properties implemented
 
 - Four hardcoded approved tool IDs, also required in the explicit registry.
-- Registry integrity verified with a SHA-256 anchor before every execution; symlink/junction component checks on registry, hash file, and audit state/head.
-- JSON Schema validation before spawn; unknown input fields rejected; bounded streaming stdin capped at 64 KiB.
+- Registry integrity verified with a SHA-256 anchor before every execution; symlink/junction component checks on registry, hash file, audit state, and control lock.
+- JSON Schema validation before spawn; unknown fields rejected; bounded streaming stdin capped at 64 KiB with a 5-second stalled-input timeout.
 - `READ` risk and `workspace.read` permission as policy checks only.
 - Fixed executable mapping, fixed cwd, `shell: false`, argv arrays, sanitized environment.
-- Owner-token audit locking with safer stale-lock recovery and foreign-lock protection; corrupted or missing audit state causes fail-closed rejection.
-- Timeout process-tree termination with `taskkill` status/error checks, PID liveness verification, and post-kill grace handling; fault-injection tests confirm failures are not reported as verified.
-- Bounded output buffering with a single termination attempt and explicit `OUTPUT_TOO_LARGE` failure.
+- Owner-token audit locking with a short-lived control lock serializing stale recovery and verified release; foreign-owner locks are not removed; corrupted/missing audit state fails closed.
+- Timeout process-tree termination with `taskkill` status/error checks, PID liveness verification, and post-kill grace; normal path tests 3 process levels; failure-injection confirms unverified failures are not misreported.
+- Bounded output buffering with a single termination attempt and explicit `OUTPUT_TOO_LARGE`.
 - Redaction of sensitive audit input keys and token-like strings.
 
 ## Known limitations
 
-These limitations are documented in detail in [`docs/STATUS.md`](docs/STATUS.md) and the Stage 1B R3 response.
-
-- **F1 — OPEN:** registry, integrity anchor, and audit files are still in an agent-writable worktree path. Hash chains detect tampering but do not prevent it, and filesystem TOCTOU remains. An admin-owned control directory with restrictive ACLs is required for integration.
-- **F2 — OPEN:** the live runtime does not yet enforce that all calls go through the dispatcher. Generic exec, direct script paths, and auto-index discovery can bypass it until a runtime execution policy is configured and tested.
-- **F7 — OPEN:** the four tools run under the same Windows user context as Jarvis. `READ` / `workspace.read` does not enforce OS-level read-only access to filesystem, network, or other user-accessible resources. See the [F7 feasibility assessment](docs/audit/P1-F7-OS-READ-ONLY-FEASIBILITY-2026-12-15.md).
-- **F4 — PARTIAL:** normal-path termination and `taskkill` failure injection are tested, but independent proof for all descendants/orphans remains pending.
-- **F5 — PARTIAL:** ownership-aware locking prevents concurrent chain corruption and unsafe stale-lock removal, but the audit chain is not tamper-proof or independent/WORM; head-file compromise remains a residual risk.
-- **F6 — PARTIAL:** bounded streaming stdin and directory-junction tests were added, but filesystem race/TOCTOU and exhaustive reparse-point coverage remain pending.
-- The public self-contained test suite records 26/26 PASS; the private integration suite records 31/31 PASS but requires private workspace scripts not included in this repository.
+- **F1 — OPEN:** registry, integrity anchor, and audit files remain in an agent-writable worktree path. Hash chains detect tampering but do not prevent it; filesystem TOCTOU and external bypass of locks remain until an admin-owned control plane exists.
+- **F2 — OPEN:** the live runtime does not enforce dispatcher-only execution; generic exec, direct scripts, and auto-index discovery can bypass it.
+- **F7 — OPEN:** `READ` / `workspace.read` is policy metadata only; tools execute under the same Windows user context as Jarvis.
+- **F4 — PARTIAL:** parent→child→grandchild termination and taskkill failure injection are tested, but independent OS-level proof for all descendants/orphans is pending.
+- **F5 — PARTIAL:** control-lock serialization improves atomicity and multi-process tests pass, but the control lock's rare stale recovery still uses revalidated delete, and the audit sink is not independent/WORM; a protected audit service is required.
+- **F6 — PARTIAL:** stalled timeout and directory-junction tests were added, but filesystem TOCTOU and file-symlink/exhaustive reparse coverage remain pending.
+- Public suite: 28/28 PASS; private integration suite: 31/31 PASS (requires private workspace scripts).
 
 ## Secrets and public repository policy
 

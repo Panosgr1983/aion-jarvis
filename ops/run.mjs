@@ -26,9 +26,12 @@ const REGISTRY_HASH_PATH = path.join(OPS_DIR, 'registry', 'tool-registry.sha256'
 const AUDIT_PATH = path.join(OPS_DIR, 'state', 'tool-audit.jsonl');
 const AUDIT_HEAD_PATH = path.join(OPS_DIR, 'state', 'tool-audit.head.json');
 const AUDIT_LOCK_PATH = path.join(OPS_DIR, 'state', 'tool-audit.lock');
+const AUDIT_CTL_LOCK_PATH = path.join(OPS_DIR, 'state', 'tool-audit.lock.ctl');
 const AUDIT_GENESIS = 'GENESIS';
 const AUDIT_LOCK_TIMEOUT_MS = 10000;
+const AUDIT_CTL_TIMEOUT_MS = 2000;
 const AUDIT_LOCK_STALE_MS = 10 * 60 * 1000;
+const STDIN_TIMEOUT_MS = 5000;
 
 const APPROVED_IDS = new Set([
   'aion.aion-search',
@@ -145,29 +148,35 @@ function firstSymlinkComponent(target) {
   return false;
 }
 
-function readStdinLimited(maxBytes) {
-  const chunks = [];
-  let total = 0;
-  const chunkSize = 16 * 1024;
-  const buffer = Buffer.alloc(chunkSize);
-  while (true) {
-    let bytesRead;
-    try {
-      bytesRead = fs.readSync(0, buffer, 0, chunkSize, null);
-    } catch (error) {
-      if (error?.code === 'EAGAIN') {
-        sleepSync(10);
-        continue;
+function readStdinLimited(maxBytes, timeoutMs) {
+  return new Promise((resolve) => {
+    let settled = false;
+    let timer = null;
+    let total = 0;
+    const chunks = [];
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      try { process.stdin.destroy(); } catch {}
+      resolve(result);
+    };
+    timer = setTimeout(() => {
+      finish({ error: `Stdin read timed out after ${timeoutMs}ms.` });
+    }, timeoutMs);
+    process.stdin.on('data', (chunk) => {
+      if (settled) return;
+      total += chunk.length;
+      if (total > maxBytes) {
+        finish({ tooLarge: true });
+        return;
       }
-      if (error?.code === 'EOF') break;
-      return { error: `Could not read stdin: ${error.message}` };
-    }
-    if (bytesRead === 0) break;
-    total += bytesRead;
-    if (total > maxBytes) return { tooLarge: true };
-    chunks.push(Buffer.from(buffer.subarray(0, bytesRead)));
-  }
-  return { raw: Buffer.concat(chunks, total).toString('utf8') };
+      chunks.push(chunk);
+    });
+    process.stdin.on('end', () => finish({ raw: Buffer.concat(chunks, total).toString('utf8') }));
+    process.stdin.on('error', (error) => finish({ error: `Could not read stdin: ${error.message}` }));
+    process.stdin.resume();
+  });
 }
 
 function validStateDir() {
@@ -178,6 +187,59 @@ function validStateDir() {
     return st.isDirectory() && !st.isSymbolicLink();
   } catch {
     return false;
+  }
+}
+
+function acquireControlLock() {
+  const startedAt = Date.now();
+  while (true) {
+    const token = crypto.randomUUID();
+    try {
+      const fd = fs.openSync(AUDIT_CTL_LOCK_PATH, 'wx');
+      try {
+        fs.writeFileSync(fd, JSON.stringify({ pid: process.pid, ts: Date.now(), token }), 'utf8');
+      } finally {
+        fs.closeSync(fd);
+      }
+      return { ok: true, token };
+    } catch (error) {
+      if (error?.code !== 'EEXIST') return { ok: false, error: 'AUDIT_LOCK_FAILED' };
+      let reclaimed = false;
+      try {
+        const st = fs.lstatSync(AUDIT_CTL_LOCK_PATH);
+        if (st.isSymbolicLink()) return { ok: false, error: 'AUDIT_LOCK_FAILED' };
+        const info = JSON.parse(fs.readFileSync(AUDIT_CTL_LOCK_PATH, 'utf8'));
+        if (
+          info &&
+          Number.isInteger(info.pid) &&
+          info.pid > 0 &&
+          typeof info.token === 'string' &&
+          !processAlive(info.pid)
+        ) {
+          const current = JSON.parse(fs.readFileSync(AUDIT_CTL_LOCK_PATH, 'utf8'));
+          if (current && current.pid === info.pid && current.token === info.token && !processAlive(current.pid)) {
+            fs.rmSync(AUDIT_CTL_LOCK_PATH, { force: true });
+            reclaimed = true;
+          }
+        }
+      } catch {
+        // Control lock is changing or unreadable; retry until timeout.
+      }
+      if (reclaimed) continue;
+      if (Date.now() - startedAt >= AUDIT_CTL_TIMEOUT_MS) return { ok: false, error: 'AUDIT_LOCK_TIMEOUT' };
+      sleepSync(25);
+    }
+  }
+}
+
+function releaseControlLock(token) {
+  try {
+    const current = JSON.parse(fs.readFileSync(AUDIT_CTL_LOCK_PATH, 'utf8'));
+    if (current && current.pid === process.pid && current.token === token) {
+      fs.rmSync(AUDIT_CTL_LOCK_PATH, { force: true });
+    }
+  } catch {
+    // Never remove a control lock that cannot be proven to belong to this process.
   }
 }
 
@@ -234,7 +296,14 @@ function acquireAuditLock() {
         // Lock vanished, is unreadable, or is changing; retry until timeout.
       }
       if (stale) {
+        const ctl = acquireControlLock();
+        if (!ctl.ok) {
+          if (Date.now() - startedAt >= AUDIT_LOCK_TIMEOUT_MS) return { ok: false, error: ctl.error };
+          sleepSync(25);
+          continue;
+        }
         try {
+          let reclaim = false;
           if (staleSnapshot) {
             const current = JSON.parse(fs.readFileSync(AUDIT_LOCK_PATH, 'utf8'));
             if (
@@ -243,19 +312,22 @@ function acquireAuditLock() {
               current.token === staleSnapshot.token &&
               !processAlive(current.pid)
             ) {
-              fs.rmSync(AUDIT_LOCK_PATH, { force: true });
-              continue;
+              reclaim = true;
             }
           } else {
             const stat = fs.lstatSync(AUDIT_LOCK_PATH);
-            if (Date.now() - stat.mtimeMs > AUDIT_LOCK_STALE_MS) {
-              fs.rmSync(AUDIT_LOCK_PATH, { force: true });
-              continue;
-            }
+            const raw = fs.readFileSync(AUDIT_LOCK_PATH, 'utf8');
+            let info = null;
+            try { info = JSON.parse(raw); } catch {}
+            if (!info && Date.now() - stat.mtimeMs > AUDIT_LOCK_STALE_MS) reclaim = true;
           }
+          if (reclaim) fs.rmSync(AUDIT_LOCK_PATH, { force: true });
         } catch {
           // Another contender changed the lock; re-evaluate on the next iteration.
+        } finally {
+          releaseControlLock(ctl.token);
         }
+        continue;
       }
       if (Date.now() - startedAt >= AUDIT_LOCK_TIMEOUT_MS) {
         return { ok: false, error: 'AUDIT_LOCK_TIMEOUT' };
@@ -270,6 +342,8 @@ function releaseAuditLock() {
   const token = lockToken;
   lockHeld = false;
   lockToken = null;
+  const ctl = acquireControlLock();
+  if (!ctl.ok) return;
   try {
     const current = JSON.parse(fs.readFileSync(AUDIT_LOCK_PATH, 'utf8'));
     if (current && current.pid === process.pid && current.token === token) {
@@ -277,6 +351,8 @@ function releaseAuditLock() {
     }
   } catch {
     // Never remove a lock that cannot be proven to belong to this process.
+  } finally {
+    releaseControlLock(ctl.token);
   }
 }
 
@@ -403,7 +479,7 @@ function fail(toolId, input, startedAt, error, message, exitCode, extra = {}) {
   finish({ ok: false, toolId: toolId || null, error, message, ...extra }, exitCode);
 }
 
-function parseCli(argv) {
+async function parseCli(argv) {
   const toolId = argv.length > 0 && !argv[0].startsWith('--') ? argv[0] : null;
   const rest = argv.slice(toolId ? 1 : 0);
   if (!toolId) {
@@ -412,7 +488,7 @@ function parseCli(argv) {
   if (rest.length !== 1 || rest[0] !== '--stdin') {
     return { toolId, input: null, error: 'Input must be a JSON object on stdin via --stdin; arbitrary arguments are forbidden.' };
   }
-  const inputRead = readStdinLimited(MAX_INPUT_BYTES);
+  const inputRead = await readStdinLimited(MAX_INPUT_BYTES, STDIN_TIMEOUT_MS);
   if (inputRead.tooLarge) {
     return { toolId, input: null, error: `Input exceeds ${MAX_INPUT_BYTES} bytes.` };
   }
@@ -734,7 +810,7 @@ function runTool(tool, input) {
 
 async function main() {
   const startedAt = Date.now();
-  const parsed = parseCli(process.argv.slice(2));
+  const parsed = await parseCli(process.argv.slice(2));
   const toolId = parsed.toolId;
 
   const lock = acquireAuditLock();

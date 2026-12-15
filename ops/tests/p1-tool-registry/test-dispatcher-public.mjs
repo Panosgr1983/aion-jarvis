@@ -138,7 +138,9 @@ function fixturePath(fixture, name) {
 function markerPath(fixture) { return fixturePath(fixture, 'spawned.marker'); }
 function pidPath(fixture) { return fixturePath(fixture, 'spawned.pid'); }
 function childPidPath(fixture) { return fixturePath(fixture, 'spawned.child.pid'); }
+function grandchildPidPath(fixture) { return fixturePath(fixture, 'spawned.grandchild.pid'); }
 function lockPath(fixture) { return path.join(fixture, 'ops', 'state', 'tool-audit.lock'); }
+function ctlLockPath(fixture) { return path.join(fixture, 'ops', 'state', 'tool-audit.lock.ctl'); }
 
 function isAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
@@ -218,15 +220,17 @@ test('permission denial rejects before spawn', () => {
   assert(!fs.existsSync(markerPath(fixture)), 'tool spawned despite permission denial');
 });
 
-test('timeout kills process tree and verifies termination', () => {
-  const fixture = makeFixture('public-timeout', 'tree', 800);
+test('timeout kills process descendants and verifies termination', () => {
+  const fixture = makeFixture('public-timeout', 'tree', 1500);
   const res = runStdin(fixture, ['aion.aion-search'], {}, 30000);
   assert(res.status === 5 && res.json?.error === 'TIMEOUT', `unexpected result ${res.stdout}`);
   assert(res.json?.terminationVerified === true, 'termination not verified');
   const parentPid = Number(fs.readFileSync(pidPath(fixture), 'utf8').trim());
   const childPid = Number(fs.readFileSync(childPidPath(fixture), 'utf8').trim());
+  const grandchildPid = Number(fs.readFileSync(grandchildPidPath(fixture), 'utf8').trim());
   assert(!isAlive(parentPid), `parent ${parentPid} still alive`);
   assert(!isAlive(childPid), `child ${childPid} still alive`);
+  assert(!isAlive(grandchildPid), `grandchild ${grandchildPid} still alive`);
 });
 
 test('audit failure rejects before spawn', () => {
@@ -325,15 +329,12 @@ test('audit tamper detected before spawn', () => {
   assert(!fs.existsSync(markerPath(fixture)), 'tool spawned despite audit tamper');
 });
 
-test('concurrent calls serialize and keep a valid audit chain', async () => {
+test('four concurrent calls serialize and keep a valid audit chain', async () => {
   const fixture = makeFixture('public-concurrent');
-  const [a, b] = await Promise.all([
-    runStdinAsync(fixture, ['aion.aion-search'], {}),
-    runStdinAsync(fixture, ['aion.aion-search'], {}),
-  ]);
-  assert(a.status === 0 && b.status === 0, `expected both calls to pass: ${a.stdout} / ${b.stdout}`);
+  const runs = await Promise.all(Array.from({ length: 4 }, () => runStdinAsync(fixture, ['aion.aion-search'], {})));
+  for (const res of runs) assert(res.status === 0, `expected call to pass: ${res.stdout}`);
   const entries = auditEntries(fixture);
-  assert(entries.length === 2, `expected 2 audit entries, got ${entries.length}`);
+  assert(entries.length === 4, `expected 4 audit entries, got ${entries.length}`);
   let prevHash = 'GENESIS';
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i];
@@ -343,8 +344,21 @@ test('concurrent calls serialize and keep a valid audit chain', async () => {
     prevHash = entry.recordHash;
   }
   const head = JSON.parse(fs.readFileSync(path.join(fixture, 'ops', 'state', 'tool-audit.head.json'), 'utf8'));
-  assert(head.count === 2 && head.lastHash === prevHash, 'audit head mismatch');
+  assert(head.count === 4 && head.lastHash === prevHash, 'audit head mismatch');
   assert(!fs.existsSync(lockPath(fixture)), 'stale audit lock');
+  assert(!fs.existsSync(ctlLockPath(fixture)), 'stale control lock');
+});
+
+test('concurrent stale-lock recovery keeps one valid audit chain', async () => {
+  const fixture = makeFixture('public-stalerace');
+  fs.writeFileSync(lockPath(fixture), JSON.stringify({ pid: 2147483646, ts: Date.now(), token: 'dead-owner' }), 'utf8');
+  const runs = await Promise.all(Array.from({ length: 3 }, () => runStdinAsync(fixture, ['aion.aion-search'], {})));
+  for (const res of runs) assert(res.status === 0, `expected call to pass: ${res.stdout}`);
+  const entries = auditEntries(fixture);
+  assert(entries.length === 3, `expected 3 audit entries, got ${entries.length}`);
+  assert(entries.every((entry, i) => entry.seq === i + 1), 'non-contiguous audit sequence');
+  assert(!fs.existsSync(lockPath(fixture)), 'stale audit lock');
+  assert(!fs.existsSync(ctlLockPath(fixture)), 'stale control lock');
 });
 
 test('bounded stdin streaming rejects before EOF without reading whole input', async () => {
@@ -356,12 +370,21 @@ test('bounded stdin streaming rejects before EOF without reading whole input', a
   assert(!fs.existsSync(markerPath(fixture)), 'tool spawned despite oversized input');
 });
 
+test('stalled small stdin times out instead of waiting for EOF', async () => {
+  const fixture = makeFixture('public-stalled');
+  const res = await runStreamingStdin(fixture, ['aion.aion-search'], '{}', 10000);
+  assert(!res.timedOut, 'dispatcher did not enforce stdin timeout');
+  assert(res.status === 2 && res.json?.error === 'INVALID_ARGS', `unexpected result ${res.stdout}`);
+  assert(!fs.existsSync(markerPath(fixture)), 'tool spawned despite stalled stdin timeout');
+});
+
 test('stale lock with dead owner is recovered', () => {
   const fixture = makeFixture('public-stalelock');
   fs.writeFileSync(lockPath(fixture), JSON.stringify({ pid: 2147483646, ts: Date.now(), token: 'dead-owner' }), 'utf8');
   const res = runStdin(fixture, ['aion.aion-search'], {});
   assert(res.status === 0, `expected exit 0, got ${res.status}: ${res.stdout}`);
   assert(!fs.existsSync(lockPath(fixture)), 'recovered stale lock was not removed');
+  assert(!fs.existsSync(ctlLockPath(fixture)), 'control lock was not released');
 });
 
 test('lock with live owner is not reclaimed based on age alone', () => {
@@ -386,10 +409,11 @@ test('lock replaced by a foreign owner is not removed on release', () => {
   assert(fs.existsSync(lockPath(fixture)), 'foreign lock was removed on release');
   const info = JSON.parse(fs.readFileSync(lockPath(fixture), 'utf8'));
   assert(info.token === 'foreign-token', 'foreign lock ownership changed');
+  assert(!fs.existsSync(ctlLockPath(fixture)), 'control lock was not released');
 });
 
 test('taskkill failure leaves termination unverified (fault injection)', () => {
-  const fixture = makeFixture('public-killfail', 'tree', 800);
+  const fixture = makeFixture('public-killfail', 'tree', 1500);
   const runner = path.join(fixture, 'ops', 'run.mjs');
   const original = fs.readFileSync(runner, 'utf8');
   const patched = original.replace("'taskkill.exe'", "'taskkill-failure-injection.exe'");
@@ -398,15 +422,14 @@ test('taskkill failure leaves termination unverified (fault injection)', () => {
   const res = runStdin(fixture, ['aion.aion-search'], {}, 30000);
   assert(res.status === 5 && res.json?.error === 'TIMEOUT', `unexpected result ${res.stdout}`);
   assert(res.json.terminationVerified === false, 'termination should be unverified when taskkill fails');
-  const parentPid = Number(fs.readFileSync(pidPath(fixture), 'utf8').trim());
-  const childPid = Number(fs.readFileSync(childPidPath(fixture), 'utf8').trim());
-  if (isAlive(parentPid)) {
-    spawnSync('taskkill.exe', ['/PID', String(parentPid), '/T', '/F'], { windowsHide: true, stdio: 'ignore', timeout: 10000 });
+  const pids = [pidPath, childPidPath, grandchildPidPath]
+    .map((p) => Number(fs.readFileSync(p(fixture), 'utf8').trim()));
+  for (const pid of [...pids].reverse()) {
+    if (isAlive(pid)) {
+      spawnSync('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore', timeout: 10000 });
+    }
   }
-  if (isAlive(childPid)) {
-    spawnSync('taskkill.exe', ['/PID', String(childPid), '/T', '/F'], { windowsHide: true, stdio: 'ignore', timeout: 10000 });
-  }
-  assert(!isAlive(parentPid) && !isAlive(childPid), 'fault-injection cleanup failed');
+  for (const pid of pids) assert(!isAlive(pid), `fault-injection cleanup failed for PID ${pid}`);
 });
 
 test('registry directory junction is rejected', () => {
