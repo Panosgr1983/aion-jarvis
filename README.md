@@ -20,10 +20,12 @@ The next phase is documented in:
 - [C1/C2 PoC Revision Report R2](docs/audit/STAGE1C-C1-C2-POC-REVISION-REPORT-R2-2026-12-15.md)
 - [C1/C2 PoC Execution Plan R3](docs/audit/STAGE1C-C1-C2-POC-EXECUTION-PLAN-R3-2026-12-15.md) — previous revision
 - [C1/C2 PoC Revision Report R3](docs/audit/STAGE1C-C1-C2-POC-REVISION-REPORT-R3-2026-12-15.md)
-- [C1/C2 PoC Execution Plan R4](docs/audit/STAGE1C-C1-C2-POC-EXECUTION-PLAN-R4-2026-12-15.md) — current plan (documentation-only)
+- [C1/C2 PoC Execution Plan R4](docs/audit/STAGE1C-C1-C2-POC-EXECUTION-PLAN-R4-2026-12-15.md) — previous revision
 - [C1/C2 PoC Revision Report R4](docs/audit/STAGE1C-C1-C2-POC-REVISION-REPORT-R4-2026-12-15.md)
+- [C1/C2 PoC Execution Plan R5](docs/audit/STAGE1C-C1-C2-POC-EXECUTION-PLAN-R5-2026-12-15.md) — current plan (documentation-only)
+- [C1/C2 PoC Revision Report R5](docs/audit/STAGE1C-C1-C2-POC-REVISION-REPORT-R5-2026-12-15.md)
 
-R4 corrections: `BROKER_PROFILE_UNLOAD_AND_RESOURCE_CLEANUP` with explicit resource lifecycle, states and fail-closed unload tests; separation of Guest OS Absence Verification (`guest-absence-verification.json`) from Hypervisor Snapshot Attestation (`hypervisor-snapshot-attestation.json`), plus independent correlation (`independent-rollback-verification.json`); Phase 2 final manifest covers all four phase2 files.
+R5 clarification: `hProfile` from `LoadUserProfile` is retained open until `UnloadUserProfile`; other `HKCU`/`HKEY_USERS` registry handles close before unload; after `UnloadUserProfile` record actual result/LastError and handle disposition. R4 hypervisor attestation separation remains intact.
 
 These are design/feasibility/planning documents only. C1/C2/C3 are not approved and no execution has occurred. No live OpenClaw, Gateway, Windows tasks, ACLs, accounts, or production changes were made.
 
@@ -142,7 +144,9 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`SECURITY.md`](SECURITY.md)
 │     ├─ STAGE1C-C1-C2-POC-EXECUTION-PLAN-R3-2026-12-15.md
 │     ├─ STAGE1C-C1-C2-POC-REVISION-REPORT-R3-2026-12-15.md
 │     ├─ STAGE1C-C1-C2-POC-EXECUTION-PLAN-R4-2026-12-15.md
-│     └─ STAGE1C-C1-C2-POC-REVISION-REPORT-R4-2026-12-15.md
+│     ├─ STAGE1C-C1-C2-POC-REVISION-REPORT-R4-2026-12-15.md
+│     ├─ STAGE1C-C1-C2-POC-EXECUTION-PLAN-R5-2026-12-15.md
+│     └─ STAGE1C-C1-C2-POC-REVISION-REPORT-R5-2026-12-15.md
 └─ ops/
    ├─ run.mjs
    ├─ registry/

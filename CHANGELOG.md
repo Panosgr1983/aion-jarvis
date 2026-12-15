@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-15 — Stage 1C C1/C2 PoC plan revision R5 (documentation only)
+
+- Added `STAGE1C-C1-C2-POC-EXECUTION-PLAN-R5-2026-12-15.md`:
+  - Clarified §5.4 step 6: `hProfile` returned by `LoadUserProfile` is retained open until `UnloadUserProfile` and not closed prematurely; other registry handles to `HKCU`/`HKEY_USERS` close before unload.
+  - Added §5.4.0 handle-semantics table and post-unload handling: record actual `BOOL`/`LastError`, then perform/record handle disposition.
+  - Added premature `hProfile` close fault-injection test and retained all prior R1–R4 requirements.
+- Added `STAGE1C-C1-C2-POC-REVISION-REPORT-R5-2026-12-15.md`.
+- Updated README/STATUS/CHANGELOG; R1/R2/R3/R4 preserved as history.
+- No changes to dispatcher, registry, source, tests, OpenClaw, Gateway, Windows settings, or production.
+- C1/C2/C3 remain NOT APPROVED; integration/activation NOT APPROVED.
+
 ## 2026-12-15 — Stage 1C C1/C2 PoC plan revision R4 (documentation only)
 
 - Added `STAGE1C-C1-C2-POC-EXECUTION-PLAN-R4-2026-12-15.md`:
