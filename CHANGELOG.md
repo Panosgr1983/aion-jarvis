@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-15 — Stage 1C C1/C2 PoC plan revision R6 (documentation only)
+
+- Added `STAGE1C-C1-C2-POC-EXECUTION-PLAN-R6-2026-12-15.md`:
+  - Successful `UnloadUserProfile(hToken, hProfile)` closes `hProfile`; no second `CloseHandle` after success.
+  - On `FALSE`, immediate `GetLastError`, record error code and `PROFILE_UNLOAD_FAILED`/`CLEANUP_INCOMPLETE`; no arbitrary handle manipulation.
+  - Distinct `PROFILE_UNLOAD_SUCCEEDED` / `PROFILE_UNLOAD_FAILED`; updated §5.4.0 table and acceptance tests (including no-double-close confirmation).
+- Added `STAGE1C-C1-C2-POC-REVISION-REPORT-R6-2026-12-15.md`.
+- Updated README/STATUS/CHANGELOG; R1–R5 preserved as history.
+- No changes to dispatcher, registry, source, tests, OpenClaw, Gateway, Windows settings, or production.
+- C1/C2/C3 remain NOT APPROVED; integration/activation NOT APPROVED.
+
 ## 2026-12-15 — Stage 1C C1/C2 PoC plan revision R5 (documentation only)
 
 - Added `STAGE1C-C1-C2-POC-EXECUTION-PLAN-R5-2026-12-15.md`:

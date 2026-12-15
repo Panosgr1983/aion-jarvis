@@ -1,6 +1,6 @@
 # Project Status
 
-**Last updated:** 2026-12-15 (Stage 1C C1/C2 PoC plan revision R5)
+**Last updated:** 2026-12-15 (Stage 1C C1/C2 PoC plan revision R6)
 
 ## Current status
 
@@ -59,6 +59,7 @@ Each material update to this public repository is recorded in [`../CHANGELOG.md`
 
 ## Update log
 
+- **2026-12-15 — Stage 1C C1/C2 PoC plan revision R6 (documentation only):** clarified that successful `UnloadUserProfile(hToken, hProfile)` closes `hProfile` and no second `CloseHandle` is called; on `FALSE` record immediate `GetLastError` and do not arbitrarily manipulate the handle; distinct `PROFILE_UNLOAD_SUCCEEDED`/`PROFILE_UNLOAD_FAILED` states and updated acceptance tests. R4 hypervisor separation retained. C1/C2/C3 remain NOT APPROVED; no execution; status remains **NOT READY**.
 - **2026-12-15 — Stage 1C C1/C2 PoC plan revision R5 (documentation only):** clarified `hProfile` semantics — retained open and available until `UnloadUserProfile`; other registry handles to `HKCU`/`HKEY_USERS` close before unload; after `UnloadUserProfile` record actual result/LastError and handle disposition; added §5.4.0 handle table and premature-close fault-injection test. R4 hypervisor separation retained. C1/C2/C3 remain NOT APPROVED; no execution; status remains **NOT READY**.
 - **2026-12-15 — Stage 1C C1/C2 PoC plan revision R4 (documentation only):** added `BROKER_PROFILE_UNLOAD_AND_RESOURCE_CLEANUP` with 12-step lifecycle, discrete states, fail-closed unload behavior and validation tests; split Phase 2 evidence into Guest OS Absence Verification (`guest-absence-verification.json`) and Hypervisor Snapshot Attestation (`hypervisor-snapshot-attestation.json`), with independent correlation (`independent-rollback-verification.json`) and fail-closed rules; final manifest covers all four phase2 files. R1/R2/R3 preserved. C1/C2/C3 remain NOT APPROVED; no execution; status remains **NOT READY**.
 - **2026-12-15 — Stage 1C C1/C2 PoC plan revision R3 (documentation only):** added explicit `LoadUserProfile` before broker DPAPI CurrentUser decrypt and `UnloadUserProfile` after broker/Job Object termination, with batch-token test and fail-closed behavior; added Phase 2 second evidence collection/transfer cycle via dedicated phase2 VHDX with independent verifier absence checks and final manifest coverage; added minimal-privileges rule (`SeAssignPrimaryTokenPrivilege` only if isolated test proves necessary). R1/R2 corrections preserved. C1/C2/C3 remain NOT APPROVED; no execution; status remains **NOT READY**.
