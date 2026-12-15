@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-15 — Stage 1C C1/C2 PoC plan revision R4 (documentation only)
+
+- Added `STAGE1C-C1-C2-POC-EXECUTION-PLAN-R4-2026-12-15.md`:
+  - `BROKER_PROFILE_UNLOAD_AND_RESOURCE_CLEANUP`: mandatory 12-step shutdown/unload sequence, discrete states (`PROFILE_LOADED` … `PROFILE_UNLOAD_FAILED`, `CLEANUP_INCOMPLETE`), fail-closed behavior and acceptance tests; no generic `CLEANUP_SUCCESS`.
+  - Split post-rollback verification into **Guest OS Absence Verification** (`guest-absence-verification.json`) and **Hypervisor Snapshot Attestation** (`hypervisor-snapshot-attestation.json`), plus **Independent correlation** (`independent-rollback-verification.json`) with `VERIFIED`/`FAILED`/`INCOMPLETE` and fail-closed rules.
+  - Updated Phase 2 layout/final manifest to include all four phase2 files and their SHA-256.
+- Added `STAGE1C-C1-C2-POC-REVISION-REPORT-R4-2026-12-15.md`.
+- Updated README/STATUS/CHANGELOG; R1/R2/R3 preserved as history.
+- No changes to dispatcher, registry, source, tests, OpenClaw, Gateway, Windows settings, or production.
+- C1/C2/C3 remain NOT APPROVED; integration/activation NOT APPROVED.
+
 ## 2026-12-15 — Stage 1C C1/C2 PoC plan revision R3 (documentation only)
 
 - Added `STAGE1C-C1-C2-POC-EXECUTION-PLAN-R3-2026-12-15.md`:

@@ -1,6 +1,6 @@
 # Project Status
 
-**Last updated:** 2026-12-15 (Stage 1C C1/C2 PoC plan revision R3)
+**Last updated:** 2026-12-15 (Stage 1C C1/C2 PoC plan revision R4)
 
 ## Current status
 
@@ -59,6 +59,7 @@ Each material update to this public repository is recorded in [`../CHANGELOG.md`
 
 ## Update log
 
+- **2026-12-15 — Stage 1C C1/C2 PoC plan revision R4 (documentation only):** added `BROKER_PROFILE_UNLOAD_AND_RESOURCE_CLEANUP` with 12-step lifecycle, discrete states, fail-closed unload behavior and validation tests; split Phase 2 evidence into Guest OS Absence Verification (`guest-absence-verification.json`) and Hypervisor Snapshot Attestation (`hypervisor-snapshot-attestation.json`), with independent correlation (`independent-rollback-verification.json`) and fail-closed rules; final manifest covers all four phase2 files. R1/R2/R3 preserved. C1/C2/C3 remain NOT APPROVED; no execution; status remains **NOT READY**.
 - **2026-12-15 — Stage 1C C1/C2 PoC plan revision R3 (documentation only):** added explicit `LoadUserProfile` before broker DPAPI CurrentUser decrypt and `UnloadUserProfile` after broker/Job Object termination, with batch-token test and fail-closed behavior; added Phase 2 second evidence collection/transfer cycle via dedicated phase2 VHDX with independent verifier absence checks and final manifest coverage; added minimal-privileges rule (`SeAssignPrimaryTokenPrivilege` only if isolated test proves necessary). R1/R2 corrections preserved. C1/C2/C3 remain NOT APPROVED; no execution; status remains **NOT READY**.
 - **2026-12-15 — Stage 1C C1/C2 PoC plan revision R2 final (documentation only):** assessed transfer options and selected offline dedicated evidence virtual disk (VHDX/VMDK) with fail-closed flow; two-phase manifests (`pre-rollback-manifest.json`, `final-evidence-manifest.json`, `SHA256SUMS`) finalized only after rollback; CurrentUser DPAPI vs LocalMachine comparison, exact credential lifecycle and batch-logon broker launch model (no `Start-Process -Credential`/`runas`); independent C1/C2 VM/snapshot/run/evidence lifecycle; status header date corrected. C1/C2/C3 remain NOT APPROVED; no execution; status remains **NOT READY**.
 - **2026-12-15 — Stage 1C C1/C2 PoC plan revision R1 (documentation only):** VM-only baseline; `LOCALLY_PROTECTED_CHECKPOINT` classification; explicit broker identity/pipe SIDs/IPC validation; mandatory evidence export before rollback. C1/C2/C3 remain NOT APPROVED; no system changes; status remains **NOT READY**.
