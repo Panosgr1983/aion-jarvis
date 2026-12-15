@@ -14,8 +14,10 @@ The next phase is documented in:
 - [OS Isolation Design](docs/audit/STAGE1C-OS-ISOLATION-DESIGN-2026-12-15.md)
 - [Feasibility Evidence](docs/audit/STAGE1C-FEASIBILITY-EVIDENCE-2026-12-15.md)
 - [C1/C2 PoC Execution Plan](docs/audit/STAGE1C-C1-C2-POC-EXECUTION-PLAN-2026-12-15.md) — original plan only
-- [C1/C2 PoC Execution Plan R1](docs/audit/STAGE1C-C1-C2-POC-EXECUTION-PLAN-R1-2026-12-15.md) — revised plan (current)
+- [C1/C2 PoC Execution Plan R1](docs/audit/STAGE1C-C1-C2-POC-EXECUTION-PLAN-R1-2026-12-15.md) — previous revision
 - [C1/C2 PoC Revision Report R1](docs/audit/STAGE1C-C1-C2-POC-REVISION-REPORT-2026-12-15.md)
+- [C1/C2 PoC Execution Plan R2](docs/audit/STAGE1C-C1-C2-POC-EXECUTION-PLAN-R2-2026-12-15.md) — current plan
+- [C1/C2 PoC Revision Report R2](docs/audit/STAGE1C-C1-C2-POC-REVISION-REPORT-R2-2026-12-15.md)
 
 These are design/feasibility/planning documents only. C1/C2/C3 are not approved and no execution has occurred. No live OpenClaw, Gateway, Windows tasks, ACLs, accounts, or production changes were made.
 
@@ -128,7 +130,9 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`SECURITY.md`](SECURITY.md)
 │     ├─ STAGE1C-FEASIBILITY-EVIDENCE-2026-12-15.md
 │     ├─ STAGE1C-C1-C2-POC-EXECUTION-PLAN-2026-12-15.md
 │     ├─ STAGE1C-C1-C2-POC-EXECUTION-PLAN-R1-2026-12-15.md
-│     └─ STAGE1C-C1-C2-POC-REVISION-REPORT-2026-12-15.md
+│     ├─ STAGE1C-C1-C2-POC-REVISION-REPORT-2026-12-15.md
+│     ├─ STAGE1C-C1-C2-POC-EXECUTION-PLAN-R2-2026-12-15.md
+│     └─ STAGE1C-C1-C2-POC-REVISION-REPORT-R2-2026-12-15.md
 └─ ops/
    ├─ run.mjs
    ├─ registry/

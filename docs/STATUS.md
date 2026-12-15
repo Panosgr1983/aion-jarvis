@@ -1,6 +1,6 @@
 # Project Status
 
-**Last updated:** 2026-12-15 (Stage 1B R4 atomicity & runtime boundary proof)
+**Last updated:** 2026-12-15 (Stage 1C C1/C2 PoC plan revision R2)
 
 ## Current status
 
@@ -59,6 +59,7 @@ Each material update to this public repository is recorded in [`../CHANGELOG.md`
 
 ## Update log
 
+- **2026-12-15 — Stage 1C C1/C2 PoC plan revision R2 (documentation only):** offline VM→host evidence transfer via dedicated virtual disk; phase1 + phase2 manifest/verification cycles covering rollback result; DPAPI CurrentUser credential model with batch-logon launcher; C2 starts from fresh VM snapshot and repeats approved C1 provisioning; status header date corrected. C1/C2/C3 remain NOT APPROVED; no system changes; status remains **NOT READY**.
 - **2026-12-15 — Stage 1C C1/C2 PoC plan revision R1 (documentation only):** VM-only baseline; `LOCALLY_PROTECTED_CHECKPOINT` classification; explicit broker identity/pipe SIDs/IPC validation; mandatory evidence export before rollback. C1/C2/C3 remain NOT APPROVED; no system changes; status remains **NOT READY**.
 - **2026-12-15 — Stage 1C C1/C2 PoC execution plan (plan only):** added exact target paths, test accounts, ACLs, actions, tests, rollback and approval checklist for C1 Protected Control Plane and C2 OS-isolated Runner. No changes executed; C1/C2/C3 not approved; status remains **NOT READY**.
 - **2026-12-15 — Stage 1C design & feasibility (no implementation):** published Protected Execution Architecture, Protected Control Plane design, Runtime Enforcement inventory/design, OS Isolation design, and read-only feasibility evidence. No live OpenClaw/Gateway/Windows/ACL/account/production changes; status remains **NOT READY**; no activation.
